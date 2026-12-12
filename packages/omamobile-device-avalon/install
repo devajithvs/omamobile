@@ -10,5 +10,7 @@ destination=${1:?Usage: ./install DESTDIR}
 [[ $destination == /* && $destination != "/" ]] || { echo "Use an absolute staging directory" >&2; exit 1; }
 install -Dm644 device.conf "$destination/usr/share/omamobile/device.conf"
 install -Dm644 etc/omamobile-mirrorlist "$destination/etc/pacman.d/omamobile-mirrorlist"
+install -Dm644 vendor/systemd/network/20-usb0.network \
+  "$destination/usr/lib/systemd/network/20-usb0.network"
 install -Dm644 LICENSE "$destination/usr/share/licenses/omamobile-device-avalon/LICENSE"
 install -Dm644 version "$destination/usr/share/omamobile/device-avalon/version"

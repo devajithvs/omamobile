@@ -27,9 +27,17 @@ grep -qx 'BOOT_METHOD=android-v2' "$tmp/root/usr/share/omamobile/device.conf" \
 pass "the descriptor is installed verbatim and names this device, package and boot method"
 
 # A package that runs at boot needs a hang marker and a safe failure
-# (CONTRIBUTING.md section 6.3); S0 has no boot-time service.
-[[ ! -e $tmp/root/usr/lib/systemd && ! -e $tmp/root/etc/systemd ]] \
+# (CONTRIBUTING.md section 6.3); S0 has no boot-time service. Its only
+# systemd file is networkd's usb0 link config (F0739), which starts nothing.
+cmp -s vendor/systemd/network/20-usb0.network \
+  "$tmp/root/usr/lib/systemd/network/20-usb0.network" \
+  || fail "install ships 20-usb0.network verbatim"
+grep -qx 'ConfigureWithoutCarrier=yes' "$tmp/root/usr/lib/systemd/network/20-usb0.network" \
+  || fail "usb0 is configured without carrier"
+[[ ! -e $tmp/root/usr/lib/systemd/system && ! -e $tmp/root/etc/systemd ]] \
   || fail "the package stages no systemd unit, wants link or drop-in"
+[[ $(find "$tmp/root/usr/lib/systemd" -type f | wc -l) -eq 1 ]] \
+  || fail "the package stages one networkd file and nothing else under systemd"
 [[ ! -e $tmp/root/usr/bin && ! -e $tmp/root/usr/local ]] || fail "the package stages no binary"
 [[ ! -e $tmp/root/usr/lib/omamobile ]] || fail "the package stages no boot files"
 [[ -f $tmp/root/etc/pacman.d/omamobile-mirrorlist ]] || fail "the [omamobile] channel is installed"
