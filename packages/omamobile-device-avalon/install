@@ -1,0 +1,14 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Stage omamobile-device-avalon into DESTDIR. Never activates anything: the
+# descriptor and the [omamobile] channel are the whole package, and S0 adds
+# no unit, no wants link and no boot file.
+#   ./install DESTDIR
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+destination=${1:?Usage: ./install DESTDIR}
+[[ $destination == /* && $destination != "/" ]] || { echo "Use an absolute staging directory" >&2; exit 1; }
+install -Dm644 device.conf "$destination/usr/share/omamobile/device.conf"
+install -Dm644 etc/omamobile-mirrorlist "$destination/etc/pacman.d/omamobile-mirrorlist"
+install -Dm644 LICENSE "$destination/usr/share/licenses/omamobile-device-avalon/LICENSE"
+install -Dm644 version "$destination/usr/share/omamobile/device-avalon/version"

@@ -1,0 +1,51 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Tests for omamobile-device-avalon: the descriptor is installed verbatim and
+# parses under bin/omamobile's rules, the package starts nothing, and it
+# drifts from device/avalon/device.conf only on purpose.
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+fail() { printf 'not ok - %s\n' "$1" >&2; exit 1; }
+pass() { printf 'ok - %s\n' "$1"; }
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+
+[[ -x install ]] || fail "install is executable"
+./install "$tmp/root" || fail "install stages the package"
+
+# The descriptor is data the running phone and the build tree read alike.
+cmp -s device.conf "$tmp/root/usr/share/omamobile/device.conf" \
+  || fail "install ships device.conf verbatim"
+if [[ -f ../../device/avalon/device.conf ]]; then
+  cmp -s device.conf ../../device/avalon/device.conf \
+    || fail "device.conf drifted from device/avalon/device.conf (copy it again)"
+fi
+grep -qx 'CODENAME=avalon' "$tmp/root/usr/share/omamobile/device.conf" || fail "CODENAME is avalon"
+grep -qx 'PACKAGE=omamobile-device-avalon' "$tmp/root/usr/share/omamobile/device.conf" \
+  || fail "PACKAGE names this package"
+grep -qx 'BOOT_METHOD=android-v2' "$tmp/root/usr/share/omamobile/device.conf" \
+  || fail "BOOT_METHOD is android-v2"
+pass "the descriptor is installed verbatim and names this device, package and boot method"
+
+# A package that runs at boot needs a hang marker and a safe failure
+# (CONTRIBUTING.md section 6.3); S0 has no boot-time service.
+[[ ! -e $tmp/root/usr/lib/systemd && ! -e $tmp/root/etc/systemd ]] \
+  || fail "the package stages no systemd unit, wants link or drop-in"
+[[ ! -e $tmp/root/usr/bin && ! -e $tmp/root/usr/local ]] || fail "the package stages no binary"
+[[ ! -e $tmp/root/usr/lib/omamobile ]] || fail "the package stages no boot files"
+[[ -f $tmp/root/etc/pacman.d/omamobile-mirrorlist ]] || fail "the [omamobile] channel is installed"
+[[ $(cat "$tmp/root/usr/share/omamobile/device-avalon/version") == "$(cat version)" ]] \
+  || fail "the installed version is the package's"
+pass "the package stages no boot-time service, no binary and no boot files"
+
+# bin/omamobile reads the descriptor as data and refuses the method it
+# cannot pack yet, before any kernel or phone access.
+if [[ -x ../../bin/omamobile ]]; then
+  if (cd ../.. && DEVICE=avalon KERNEL_OUT="$tmp/no-kernel" bin/omamobile images > "$tmp/log" 2>&1); then
+    fail "images accepts android-v2 before its writer exists"
+  fi
+  grep -q 'images refuses BOOT_METHOD=android-v2' "$tmp/log" \
+    || { cat "$tmp/log" >&2; fail "images fails for the wrong reason"; }
+  pass "bin/omamobile parses the descriptor and refuses android-v2 in images"
+else
+  pass "# skip: no bin/omamobile beside this package"
+fi

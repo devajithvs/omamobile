@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: MIT
+# Maintainer: Devajith V S <devajithvs@users.noreply.github.com>
+pkgname=omamobile-device-avalon
+pkgver=$(cat "${startdir:-.}/version")
+pkgrel=1
+pkgdesc="Omamobile support for the OnePlus Nord 4 (avalon): the device descriptor and the [omamobile] channel; no boot-time service"
+arch=(aarch64)
+url="https://github.com/devajithvs/nord4_mainline"
+license=(MIT)
+depends=(bash systemd)
+provides=(omamobile-device)
+conflicts=(omamobile-device)
+backup=(etc/pacman.d/omamobile-mirrorlist)
+install=omamobile-device-avalon.install
+
+# The descriptor is data, not code: read it with bin/omamobile's rules.
+# The package ships no boot files and starts no service, so
+# OMAMOBILE_BOOT_FILES does not apply to it.
+
+check() {
+  "$startdir/test/all"
+}
+
+package() {
+  "$startdir/install" "$pkgdir"
+}
