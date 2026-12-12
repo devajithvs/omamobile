@@ -1,0 +1,32 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# tfa987x is built into the kernel and probes both TFA9873s before the root is
+# mounted, so at that point it cannot read /lib/firmware/tfa98xx.cnt and logs
+# "no /lib/firmware/tfa98xx.cnt"; the amplifiers stay off (F0751). Once the
+# root has the container, rebind each part once so the driver loads it. This
+# must run before anything starts the ADSP: rebinding after the sound card has
+# bound makes the card recreate and its MultiMedia1 PCM fail (F0756). A missing
+# container, driver or part, or a refused bind, is logged and is not fatal.
+set -u
+drv=/sys/bus/i2c/drivers/tfa987x
+log() {
+	printf 'omamobile-amp-bind: %s\n' "$*" |
+		systemd-cat -t omamobile-amp-bind 2>/dev/null ||
+		printf 'omamobile-amp-bind: %s\n' "$*" >&2
+	return 0
+}
+[[ -f /lib/firmware/tfa98xx.cnt ]] || { log "no /lib/firmware/tfa98xx.cnt"; exit 0; }
+[[ -d $drv ]] || { log "no tfa987x driver"; exit 0; }
+for dev in "$drv"/*-0034 "$drv"/*-0035; do
+	[[ -e $dev ]] || continue
+	name=${dev##*/}
+	# Already loaded on this boot: leave the part alone.
+	dmesg | grep -q "tfa987x $name: container:" && continue
+	printf '%s\n' "$name" >"$drv/unbind" 2>/dev/null
+	if printf '%s\n' "$name" >"$drv/bind" 2>/dev/null; then
+		log "rebound $name"
+	else
+		log "rebind $name failed"
+	fi
+done
+exit 0

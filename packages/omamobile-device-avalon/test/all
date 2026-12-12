@@ -27,18 +27,22 @@ grep -qx 'BOOT_METHOD=android-v2' "$tmp/root/usr/share/omamobile/device.conf" \
 pass "the descriptor is installed verbatim and names this device, package and boot method"
 
 # The boot-time changes the port needs are carried by the package: the
-# storage guard (F0744) and the ath11k bind (F0743), each safe when it fails.
-for b in usr/bin/omamobile-storage-guard usr/bin/omamobile-wifi-bind; do
+# storage guard (F0744), the ath11k bind (F0743) and the amp container rebind
+# (F0751/F0756), each safe when it fails.
+for b in usr/bin/omamobile-storage-guard usr/bin/omamobile-wifi-bind usr/bin/omamobile-amp-bind; do
   [[ -x $tmp/root/$b ]] || fail "$b is installed and executable"
 done
 bash -n "$tmp/root/usr/bin/omamobile-storage-guard" || fail "the storage guard parses"
 bash -n "$tmp/root/usr/bin/omamobile-wifi-bind" || fail "the wifi bind parses"
+bash -n "$tmp/root/usr/bin/omamobile-amp-bind" || fail "the amp bind parses"
+grep -q 'tfa987x' "$tmp/root/usr/bin/omamobile-amp-bind" || fail "the amp bind targets tfa987x"
+grep -q 'tfa98xx.cnt' "$tmp/root/usr/bin/omamobile-amp-bind" || fail "the amp bind requires the container"
 grep -q 'blockdev --setro' "$tmp/root/usr/bin/omamobile-storage-guard" \
   || fail "the storage guard sets devices read-only"
 grep -q 'drivers/ath11k' "$tmp/root/usr/bin/omamobile-wifi-bind" \
   || fail "the wifi bind targets the ath11k driver"
 [[ ! -e $tmp/root/usr/local ]] || fail "the package stages nothing under /usr/local"
-for u in omamobile-storage-guard.service omamobile-wifi-bind.service; do
+for u in omamobile-storage-guard.service omamobile-wifi-bind.service omamobile-amp-bind.service; do
   [[ -f $tmp/root/usr/lib/systemd/system/$u ]] || fail "the unit $u is installed"
 done
 [[ $(readlink "$tmp/root/etc/systemd/system/sysinit.target.wants/omamobile-storage-guard.service") \
@@ -47,9 +51,12 @@ done
 [[ $(readlink "$tmp/root/etc/systemd/system/multi-user.target.wants/omamobile-wifi-bind.service") \
    == /usr/lib/systemd/system/omamobile-wifi-bind.service ]] \
   || fail "the wifi bind is wanted by multi-user.target"
+[[ $(readlink "$tmp/root/etc/systemd/system/multi-user.target.wants/omamobile-amp-bind.service") \
+   == /usr/lib/systemd/system/omamobile-amp-bind.service ]] \
+  || fail "the amp bind is wanted by multi-user.target"
 grep -q '^After=local-fs-pre.target' "$tmp/root/usr/lib/systemd/system/omamobile-storage-guard.service" \
   || fail "the guard runs before udev/sysinit"
-pass "the storage guard and the ath11k bind are installed and enabled, and nothing is under /usr/local"
+pass "the storage guard, the ath11k bind and the amp bind are installed and enabled, and nothing is under /usr/local"
 
 # A package that runs at boot needs a hang marker and a safe failure
 # The two boot-time units above are the port's only services and both are
@@ -61,8 +68,8 @@ grep -qx 'ConfigureWithoutCarrier=yes' "$tmp/root/usr/lib/systemd/network/20-usb
   || fail "usb0 is configured without carrier"
 grep -qx 'Address=172.16.43.1/24' "$tmp/root/usr/lib/systemd/network/20-usb0.network" \
   || fail "usb0 is the test link's 172.16.43.1/24"
-[[ $(find "$tmp/root/usr/lib/systemd" -type f | wc -l) -eq 3 ]] \
-  || fail "the package stages one networkd file and two units"
+[[ $(find "$tmp/root/usr/lib/systemd" -type f | wc -l) -eq 4 ]] \
+  || fail "the package stages one networkd file and three units"
 [[ ! -e $tmp/root/usr/lib/omamobile ]] || fail "the package stages no boot files"
 # The UCM the S2 audio work needs, and the scan-MAC policy the Wi-Fi path needs.
 cmp -s "ucm2/conf.d/sm7675/OnePlus Nord 4.conf" \

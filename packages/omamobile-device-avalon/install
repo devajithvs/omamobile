@@ -1,10 +1,10 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Stage omamobile-device-avalon into DESTDIR. Two boot-time units are enabled
-# by this package because both are required before anything else runs: the
-# storage guard (read-only NV partitions, F0744) and the ath11k bind (the
-# built-in driver probes before the root's firmware exists, F0743). Both are
-# safe: each logs a refusal and exits 0. Nothing else is enabled.
+# Stage omamobile-device-avalon into DESTDIR. Three boot-time units are enabled
+# by this package because each repairs a driver that probes before the root is
+# mounted: the storage guard (read-only NV partitions, F0744), the ath11k bind
+# (F0743) and the TFA9873 container rebind (F0751/F0756). All are safe: each
+# logs a refusal and exits 0. Nothing else is enabled.
 #   ./install DESTDIR
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
@@ -17,16 +17,21 @@ install -Dm644 vendor/systemd/network/20-usb0.network \
   "$destination/usr/lib/systemd/network/20-usb0.network"
 install -Dm755 bin/omamobile-storage-guard "$destination/usr/bin/omamobile-storage-guard"
 install -Dm755 bin/omamobile-wifi-bind "$destination/usr/bin/omamobile-wifi-bind"
+install -Dm755 bin/omamobile-amp-bind "$destination/usr/bin/omamobile-amp-bind"
 install -Dm644 systemd/omamobile-storage-guard.service \
   "$destination/usr/lib/systemd/system/omamobile-storage-guard.service"
 install -Dm644 systemd/omamobile-wifi-bind.service \
   "$destination/usr/lib/systemd/system/omamobile-wifi-bind.service"
+install -Dm644 systemd/omamobile-amp-bind.service \
+  "$destination/usr/lib/systemd/system/omamobile-amp-bind.service"
 install -d "$destination/etc/systemd/system/sysinit.target.wants"
 ln -sf /usr/lib/systemd/system/omamobile-storage-guard.service \
   "$destination/etc/systemd/system/sysinit.target.wants/omamobile-storage-guard.service"
 install -d "$destination/etc/systemd/system/multi-user.target.wants"
 ln -sf /usr/lib/systemd/system/omamobile-wifi-bind.service \
   "$destination/etc/systemd/system/multi-user.target.wants/omamobile-wifi-bind.service"
+ln -sf /usr/lib/systemd/system/omamobile-amp-bind.service \
+  "$destination/etc/systemd/system/multi-user.target.wants/omamobile-amp-bind.service"
 install -Dm644 etc/NetworkManager/conf.d/10-nord4-scan.conf \
   "$destination/usr/lib/NetworkManager/conf.d/10-nord4-scan.conf"
 install -Dm644 "ucm2/conf.d/sm7675/OnePlus Nord 4.conf" \

@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+# The TFA9873s probe in the initramfs before /lib/firmware/tfa98xx.cnt exists,
+# so the driver leaves them off. Rebind them once the root has the container,
+# before the ADSP and the sound card start (F0751, F0756). The script is a
+# no-op when the container was already loaded or the driver is absent.
+[Unit]
+Description=Load the TFA9873 container after the root is mounted
+After=local-fs.target
+Before=multi-user.target
+ConditionPathExists=/lib/firmware/tfa98xx.cnt
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/omamobile-amp-bind
+
+[Install]
+WantedBy=multi-user.target
