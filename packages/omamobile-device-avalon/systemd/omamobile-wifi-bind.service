@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+# ath11k is built in and probes before the root is mounted, so bind its
+# platform device once the WPSS firmware and the WCN6750 board file are in the
+# root. The script is a no-op when the device is bound or the driver is absent.
+[Unit]
+Description=Bind ath11k after its firmware is in the root
+After=local-fs.target
+Before=network.target NetworkManager.service
+ConditionPathExists=/lib/firmware/qca6750/wpss.mdt
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/omamobile-wifi-bind
+
+[Install]
+WantedBy=multi-user.target

@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: MIT
-# The USB link is addressed before switch_root by the initramfs, and
-# networkd has no usb0 .network of its own, so after switch_root it kept
-# only IPv6LL and SSH never reached sshd (F0739). Address it here; the
-# NetworkManager profile that NM never activated is removed.
+# The test/install USB link. The initramfs brings the gadget up before
+# switch_root and networkd has no usb0 .network of its own, so after switch_root
+# it kept only IPv6LL and SSH never reached sshd (F0739). Address it here at the
+# test link's 172.16.43.1/24; the separate install-link package owns the 42.1
+# gadget, and only one of the two must claim the UDC at a time (F0751 §4).
 [Match]
 Name=usb0
 
 [Network]
-Address=172.16.42.1/24
+Address=172.16.43.1/24
 ConfigureWithoutCarrier=yes

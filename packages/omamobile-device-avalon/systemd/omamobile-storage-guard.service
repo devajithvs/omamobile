@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+# Re-arm the read-only guard on every UFS device except the userdata disk, once
+# per boot and before udev/sysinit, so nothing can write an NV partition. The
+# script cannot fail the boot: it logs what it could not set and exits 0.
+[Unit]
+Description=Keep UFS partitions except userdata read-only
+DefaultDependencies=no
+After=local-fs-pre.target
+Before=sysinit.target systemd-udev-trigger.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/omamobile-storage-guard
+
+[Install]
+WantedBy=sysinit.target

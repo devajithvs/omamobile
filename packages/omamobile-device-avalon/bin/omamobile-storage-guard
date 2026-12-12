@@ -1,0 +1,54 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Keep every UFS sd* block device read-only except the userdata disk.
+#
+# The NV, calibration and super partitions (persist, misc, keystore, frp,
+# super, ...) are on the sda LUN; userdata is its sda14. The root (native, or
+# the loop file a test image mounts) lives on userdata, so the sda disk stays
+# writable and every other sd* device is set read-only once, before udev and
+# sysinit. boot_b is on the sde LUN and is not touched: fastboot writes it, not
+# this filesystem. A device whose state cannot be set is logged and left as it
+# was, so a guard problem never blocks boot.
+set -u
+log() {
+	printf 'omamobile-storage-guard: %s\n' "$*" |
+		systemd-cat -t omamobile-storage-guard 2>/dev/null ||
+		printf 'omamobile-storage-guard: %s\n' "$*" >&2
+	return 0
+}
+
+userdata=$(readlink -f /dev/disk/by-partlabel/userdata 2>/dev/null || true)
+disk=
+if [[ -n $userdata ]]; then
+	disk=$(lsblk -no PKNAME "$userdata" 2>/dev/null | head -n1)
+fi
+if [[ -z $disk ]]; then
+	# No by-partlabel link yet (udev may not have run): fall back to the device
+	# holding /, when that is an sd* device.
+	src=$(findmnt -no SOURCE / 2>/dev/null || true)
+	if [[ $src == /dev/sd* ]]; then
+		disk=$(lsblk -no PKNAME "$src" 2>/dev/null | head -n1)
+		[[ -n $disk ]] || { disk=${src##*/}; disk=${disk%%[0-9]*}; }
+	fi
+fi
+if [[ -z $disk ]]; then
+	log "no userdata disk found; leaving every device as it is"
+	exit 0
+fi
+log "userdata disk $disk stays writable"
+for b in /sys/class/block/sd*; do
+	[[ -e $b ]] || continue
+	n=${b##*/}
+	case $n in
+	"$disk" | "$disk"[0-9]*) log "$n keep rw (userdata)"; continue ;;
+	esac
+	[[ -b /dev/$n ]] || continue
+	ro=$(blockdev --getro "/dev/$n" 2>/dev/null) || { log "$n cannot read ro"; continue; }
+	[[ $ro == 1 ]] && continue
+	if blockdev --setro "/dev/$n" 2>/dev/null; then
+		log "$n set ro"
+	else
+		log "$n setro failed; left as it was"
+	fi
+done
+exit 0

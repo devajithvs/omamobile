@@ -1,18 +1,41 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Stage omamobile-device-avalon into DESTDIR. Never activates anything: the
-# descriptor and the [omamobile] channel are the whole package, and S0 adds
-# no unit, no wants link and no boot file.
+# Stage omamobile-device-avalon into DESTDIR. Two boot-time units are enabled
+# by this package because both are required before anything else runs: the
+# storage guard (read-only NV partitions, F0744) and the ath11k bind (the
+# built-in driver probes before the root's firmware exists, F0743). Both are
+# safe: each logs a refusal and exits 0. Nothing else is enabled.
 #   ./install DESTDIR
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 destination=${1:?Usage: ./install DESTDIR}
 [[ $destination == /* && $destination != "/" ]] || { echo "Use an absolute staging directory" >&2; exit 1; }
+
 install -Dm644 device.conf "$destination/usr/share/omamobile/device.conf"
 install -Dm644 etc/omamobile-mirrorlist "$destination/etc/pacman.d/omamobile-mirrorlist"
 install -Dm644 vendor/systemd/network/20-usb0.network \
   "$destination/usr/lib/systemd/network/20-usb0.network"
-install -Dm644 LICENSE "$destination/usr/share/licenses/omamobile-device-avalon/LICENSE"
-install -Dm644 version "$destination/usr/share/omamobile/device-avalon/version"
+install -Dm755 bin/omamobile-storage-guard "$destination/usr/bin/omamobile-storage-guard"
+install -Dm755 bin/omamobile-wifi-bind "$destination/usr/bin/omamobile-wifi-bind"
+install -Dm644 systemd/omamobile-storage-guard.service \
+  "$destination/usr/lib/systemd/system/omamobile-storage-guard.service"
+install -Dm644 systemd/omamobile-wifi-bind.service \
+  "$destination/usr/lib/systemd/system/omamobile-wifi-bind.service"
+install -d "$destination/etc/systemd/system/sysinit.target.wants"
+ln -sf /usr/lib/systemd/system/omamobile-storage-guard.service \
+  "$destination/etc/systemd/system/sysinit.target.wants/omamobile-storage-guard.service"
+install -d "$destination/etc/systemd/system/multi-user.target.wants"
+ln -sf /usr/lib/systemd/system/omamobile-wifi-bind.service \
+  "$destination/etc/systemd/system/multi-user.target.wants/omamobile-wifi-bind.service"
+install -Dm644 etc/NetworkManager/conf.d/10-nord4-scan.conf \
+  "$destination/usr/lib/NetworkManager/conf.d/10-nord4-scan.conf"
+install -Dm644 "ucm2/conf.d/sm7675/OnePlus Nord 4.conf" \
+  "$destination/usr/share/alsa/ucm2/conf.d/sm7675/OnePlus Nord 4.conf"
+install -Dm644 ucm2/Qualcomm/sm7675/HiFi.conf \
+  "$destination/usr/share/alsa/ucm2/Qualcomm/sm7675/HiFi.conf"
 install -Dm644 firmware/gpu-firmware.tsv \
   "$destination/usr/share/omamobile/device-avalon/gpu-firmware.tsv"
+install -Dm644 firmware/s2-firmware.tsv \
+  "$destination/usr/share/omamobile/device-avalon/s2-firmware.tsv"
+install -Dm644 LICENSE "$destination/usr/share/licenses/omamobile-device-avalon/LICENSE"
+install -Dm644 version "$destination/usr/share/omamobile/device-avalon/version"

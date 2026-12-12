@@ -1,0 +1,25 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# ath11k is built into the kernel and probes before the root is mounted, so its
+# firmware (the WPSS image and the WCN6750 board file) is not there yet and the
+# platform device can be left unbound. Bind it once, after the root's firmware
+# exists. If the device is already bound or the driver is absent, do nothing.
+# Safe at every boot: a refused bind is logged, not fatal.
+set -u
+drv=/sys/bus/platform/drivers/ath11k
+dev=17110040.wifi
+log() {
+	printf 'omamobile-wifi-bind: %s\n' "$*" |
+		systemd-cat -t omamobile-wifi-bind 2>/dev/null ||
+		printf 'omamobile-wifi-bind: %s\n' "$*" >&2
+	return 0
+}
+[[ -d $drv ]] || { log "no ath11k driver"; exit 0; }
+[[ -e $drv/$dev ]] && exit 0
+[[ -e /sys/bus/platform/devices/$dev ]] || { log "no $dev platform device"; exit 0; }
+if printf '%s\n' "$dev" >"$drv/bind" 2>/dev/null; then
+	log "bound $dev"
+else
+	log "bind $dev failed"
+fi
+exit 0

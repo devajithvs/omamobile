@@ -26,24 +26,59 @@ grep -qx 'BOOT_METHOD=android-v2' "$tmp/root/usr/share/omamobile/device.conf" \
   || fail "BOOT_METHOD is android-v2"
 pass "the descriptor is installed verbatim and names this device, package and boot method"
 
+# The boot-time changes the port needs are carried by the package: the
+# storage guard (F0744) and the ath11k bind (F0743), each safe when it fails.
+for b in usr/bin/omamobile-storage-guard usr/bin/omamobile-wifi-bind; do
+  [[ -x $tmp/root/$b ]] || fail "$b is installed and executable"
+done
+bash -n "$tmp/root/usr/bin/omamobile-storage-guard" || fail "the storage guard parses"
+bash -n "$tmp/root/usr/bin/omamobile-wifi-bind" || fail "the wifi bind parses"
+grep -q 'blockdev --setro' "$tmp/root/usr/bin/omamobile-storage-guard" \
+  || fail "the storage guard sets devices read-only"
+grep -q 'drivers/ath11k' "$tmp/root/usr/bin/omamobile-wifi-bind" \
+  || fail "the wifi bind targets the ath11k driver"
+[[ ! -e $tmp/root/usr/local ]] || fail "the package stages nothing under /usr/local"
+for u in omamobile-storage-guard.service omamobile-wifi-bind.service; do
+  [[ -f $tmp/root/usr/lib/systemd/system/$u ]] || fail "the unit $u is installed"
+done
+[[ $(readlink "$tmp/root/etc/systemd/system/sysinit.target.wants/omamobile-storage-guard.service") \
+   == /usr/lib/systemd/system/omamobile-storage-guard.service ]] \
+  || fail "the storage guard is wanted by sysinit.target"
+[[ $(readlink "$tmp/root/etc/systemd/system/multi-user.target.wants/omamobile-wifi-bind.service") \
+   == /usr/lib/systemd/system/omamobile-wifi-bind.service ]] \
+  || fail "the wifi bind is wanted by multi-user.target"
+grep -q '^After=local-fs-pre.target' "$tmp/root/usr/lib/systemd/system/omamobile-storage-guard.service" \
+  || fail "the guard runs before udev/sysinit"
+pass "the storage guard and the ath11k bind are installed and enabled, and nothing is under /usr/local"
+
 # A package that runs at boot needs a hang marker and a safe failure
-# (CONTRIBUTING.md section 6.3); S0 has no boot-time service. Its only
-# systemd file is networkd's usb0 link config (F0739), which starts nothing.
+# The two boot-time units above are the port's only services and both are
+# hang-safe (CONTRIBUTING.md section 6.3); this networkd file starts nothing.
 cmp -s vendor/systemd/network/20-usb0.network \
   "$tmp/root/usr/lib/systemd/network/20-usb0.network" \
   || fail "install ships 20-usb0.network verbatim"
 grep -qx 'ConfigureWithoutCarrier=yes' "$tmp/root/usr/lib/systemd/network/20-usb0.network" \
   || fail "usb0 is configured without carrier"
-[[ ! -e $tmp/root/usr/lib/systemd/system && ! -e $tmp/root/etc/systemd ]] \
-  || fail "the package stages no systemd unit, wants link or drop-in"
-[[ $(find "$tmp/root/usr/lib/systemd" -type f | wc -l) -eq 1 ]] \
-  || fail "the package stages one networkd file and nothing else under systemd"
-[[ ! -e $tmp/root/usr/bin && ! -e $tmp/root/usr/local ]] || fail "the package stages no binary"
+grep -qx 'Address=172.16.43.1/24' "$tmp/root/usr/lib/systemd/network/20-usb0.network" \
+  || fail "usb0 is the test link's 172.16.43.1/24"
+[[ $(find "$tmp/root/usr/lib/systemd" -type f | wc -l) -eq 3 ]] \
+  || fail "the package stages one networkd file and two units"
 [[ ! -e $tmp/root/usr/lib/omamobile ]] || fail "the package stages no boot files"
+# The UCM the S2 audio work needs, and the scan-MAC policy the Wi-Fi path needs.
+cmp -s "ucm2/conf.d/sm7675/OnePlus Nord 4.conf" \
+  "$tmp/root/usr/share/alsa/ucm2/conf.d/sm7675/OnePlus Nord 4.conf" \
+  || fail "the card's conf.d include is installed verbatim"
+cmp -s ucm2/Qualcomm/sm7675/HiFi.conf \
+  "$tmp/root/usr/share/alsa/ucm2/Qualcomm/sm7675/HiFi.conf" \
+  || fail "the sm7675 HiFi verb is installed verbatim"
+cmp -s etc/NetworkManager/conf.d/10-nord4-scan.conf \
+  "$tmp/root/usr/lib/NetworkManager/conf.d/10-nord4-scan.conf" \
+  || fail "the scan-MAC policy is installed verbatim"
+pass "usb0 is 172.16.43.1/24, the UCM travels with the package, and the scan-MAC policy is installed"
 [[ -f $tmp/root/etc/pacman.d/omamobile-mirrorlist ]] || fail "the [omamobile] channel is installed"
 [[ $(cat "$tmp/root/usr/share/omamobile/device-avalon/version") == "$(cat version)" ]] \
   || fail "the installed version is the package's"
-pass "the package stages no boot-time service, no binary and no boot files"
+pass "the [omamobile] channel and the version are installed"
 
 # The GPU firmware is never shipped: the package carries the three request
 # names and their digests, from which the owner's own files are staged.
@@ -54,7 +89,19 @@ for f in qcom/gen71100_sqe.fw qcom/gen71100_gmu.bin qcom/lamma/gen71100_zap.mbn;
   grep -q "$f" "$fw" || fail "the GPU manifest names $f"
 done
 [[ ! -e $tmp/root/usr/lib/firmware ]] || fail "the package ships no firmware"
-pass "the GPU firmware manifest names the three Adreno files and stages none"
+s2=$tmp/root/usr/share/omamobile/device-avalon/s2-firmware.tsv
+[[ -f $s2 ]] || fail "the S2 firmware manifest is installed"
+[[ $(grep -vc '^#' "$s2") -eq 112 ]] || fail "the S2 manifest lists the 112 staged files"
+grep -q 'ath11k/WCN6750/hw1.0/board-2.bin' "$s2" || fail "the S2 manifest names the WCN6750 board file"
+grep -q 'qcom/sm7675/OnePlus Nord 4-tplg.bin' "$s2" || fail "the S2 manifest names the audio topology"
+grep -q 'qca6750/wpss.mdt' "$s2" || fail "the S2 manifest names the WPSS image"
+[[ ! -e $tmp/root/usr/lib/firmware ]] || fail "the package ships no firmware"
+[[ ! -e $tmp/root/etc/omamobile ]] || fail "the package carries no answers or boot-update config"
+# No identifying data: no SSID, no PSK, no key or password material.
+if grep -rqiE 'ssid|psk=|BEGIN .*PRIVATE KEY|\$6\$|\$y\$' "$tmp/root" 2>/dev/null; then
+  fail "the staged tree carries no SSID/PSK/key material"
+fi
+pass "the firmware manifests name the S2 set and stage no firmware or secrets"
 
 # bin/omamobile reads the descriptor as data and refuses the method it
 # cannot pack yet, before any kernel or phone access.
