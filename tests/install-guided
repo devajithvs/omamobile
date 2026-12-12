@@ -93,7 +93,7 @@ case $1 in
     [[ $2 == get_unlock_ability ]] || { echo "FORBIDDEN fastboot flashing $2" >> "$T/events"; exit 1; }
     echo "(bootloader) get_unlock_ability: $(cat "$T/ability")" >&2 ;;
   flash) [[ $2 != userdata || ! -e $T/fail-flash ]] || { echo "FAILED (remote: 'flash write failure')" >&2; exit 1; } ;;
-  reboot)
+  reboot|continue)
     # The written phone starts, and answers over USB once a connection is saved
     : > "$T/fb-devices"; [[ -e $T/no-firstboot ]] || touch "$T/firstboot-done"
     ! grep -cx omamobile-phone "$T/nm-profiles" >/dev/null || [[ -e $T/keep-ssh-down ]] || rm -f "$T/ssh-down" ;;
@@ -487,8 +487,8 @@ fastboot -s FAKE123 flash vendor_kernel_boot_b
 fastboot -s FAKE123 flash dtbo_b
 fastboot -s FAKE123 flash userdata
 fastboot -s FAKE123 --set-active=b
-fastboot -s FAKE123 reboot'
-writes() { grep -E '^fastboot -s FAKE123 (flash |--set-active|reboot|erase|format|oem|flashing unlock)' "$t/events" | awk '{ print $1, $2, $3, $4, ($4 == "flash" ? $5 : "") }' | sed 's/ *$//' || true; }
+fastboot -s FAKE123 continue'
+writes() { grep -E '^fastboot -s FAKE123 (flash |--set-active|continue|erase|format|oem|flashing unlock)' "$t/events" | awk '{ print $1, $2, $3, $4, ($4 == "flash" ? $5 : "") }' | sed 's/ *$//' || true; }
 # Once and only once, however many runs it took
 once() {  # once WHAT
   [[ $(writes) == "$flashes" ]] || { writes >&2; fail "$1: the phone is written exactly once"; }
@@ -505,7 +505,7 @@ once() {  # once WHAT
 fresh
 guided "$ALL" || fail "a whole install succeeds"
 once "a whole install"
-order=$(grep -nE '^(fastboot -s FAKE123 (flash userdata|reboot)|nmcli connection add|nv-backup|phone-provision|phone RESTART|phone-smoke)' "$t/events" | cut -d: -f2- | awk '{ print $1 }' | tr '\n' ' ')
+order=$(grep -nE '^(fastboot -s FAKE123 (flash userdata|continue)|nmcli connection add|nv-backup|phone-provision|phone RESTART|phone-smoke)' "$t/events" | cut -d: -f2- | awk '{ print $1 }' | tr '\n' ' ')
 [[ $order == "fastboot fastboot nmcli nv-backup phone-provision phone phone-smoke " ]] || fail "the steps run in order: $order"
 # The phone is held awake for every step after its first start (a fresh
 # install has no modem yet to hold it, and auto-sleep drops USB), from the
@@ -1393,7 +1393,7 @@ rm "$t/fail-flash"
 guided "${OWNER}testdev\n\n" || fail "the install goes on after a failed write"
 says "The last try stopped while the phone was being written" && says "It is written again from the start" || fail "the rerun says the write is done again"
 ! says "Type yes to go on" || fail "the warning isn't asked again"
-[[ $(grep -c 'fastboot -s FAKE123 flash userdata' "$t/events") == 2 && $(grep -c 'fastboot -s FAKE123 reboot' "$t/events") == 1 ]] ||
+[[ $(grep -c 'fastboot -s FAKE123 flash userdata' "$t/events") == 2 && $(grep -c 'fastboot -s FAKE123 continue' "$t/events") == 1 ]] ||
   fail "the failed write is done again, whole, and only that"
 [[ $(events '^nmcli connection add ') == 1 && $(grep -c '^phone-provision ' "$t/events") == 1 && $(events '^phone RESTART') == 1 ]] || fail "the later steps run once"
 pass "resume: a failed write is written again whole, then the install goes on"
@@ -1475,7 +1475,7 @@ pass "resume: waits for the first start, and goes on from there"
 fresh; touch "$t/no-firstboot" "$t/keep-ssh-down"; echo omamobile-phone > "$t/nm-profiles"; echo 3 > "$t/ssh-slow"
 if WAIT_FIRST=4 guided "$ALL"; then fail "a first start that doesn't finish stops the install, with a slow SSH too"; fi
 says "hasn't finished its first start" || fail "the slow wait ends with the first start's message"
-waits=$(sed -n '/fastboot -s FAKE123 reboot/,$p' "$t/events" | grep -c '^ssh-call test -e' || true)
+waits=$(sed -n '/fastboot -s FAKE123 continue/,$p' "$t/events" | grep -c '^ssh-call test -e' || true)
 [[ $waits == 1 ]] || fail "a 4 s limit with 3 s SSH calls ends after one look, not three: $waits looks"
 pass "the waits are measured on the clock: a slow SSH doesn't stretch the limit"
 
@@ -1953,7 +1953,7 @@ fastboot -s FAKE123 flash vendor_boot_a
 fastboot -s FAKE123 flash vendor_kernel_boot_a
 fastboot -s FAKE123 flash dtbo_a
 fastboot -s FAKE123 flash userdata
-fastboot -s FAKE123 reboot'
+fastboot -s FAKE123 continue'
 # Per-slot bootloaders that differ: format 2 doesn't read the other slot's
 fresh; SLOTS=$'version-bootloader-a:testloader-1.0-111\nversion-bootloader-b:testloader-0.9-000' vars
 guided2 "$ALL" || fail "a format 2 install from slot A succeeds"

@@ -218,7 +218,7 @@ assert i["product"] == "first" and i["require_unlocked_bootloader"] is True and 
 assert [(w["partition"], w["source"]) for w in i["writes"]] == [("boot_b", "images/boot.img"), ("dtbo_b", "images/dtbo.img"), ("userdata", "root_image")]
 assert i["writes"][0]["partition_size"] == 0x4000000 and i["writes"][1]["partition_size"] is None
 assert i["writes"][2]["erases_userdata"] is True
-assert i["after"] == ["set-active b", "reboot"] and i["storage_guard_allowlist"] == ["boot_b", "dtbo_b", "userdata"]
+assert i["after"] == ["set-active b", "continue"] and i["storage_guard_allowlist"] == ["boot_b", "dtbo_b", "userdata"]
 PY
 grep -q 'DEVELOPER PREVIEW' "$B/README.txt" || fail "the README says developer preview"
 grep -q 'stable channel' "$B/README.txt" || fail "the README names the channel"

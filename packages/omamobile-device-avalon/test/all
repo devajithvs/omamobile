@@ -103,15 +103,16 @@ if grep -rqiE 'ssid|psk=|BEGIN .*PRIVATE KEY|\$6\$|\$y\$' "$tmp/root" 2>/dev/nul
 fi
 pass "the firmware manifests name the S2 set and stage no firmware or secrets"
 
-# bin/omamobile reads the descriptor as data and refuses the method it
-# cannot pack yet, before any kernel or phone access.
+# bin/omamobile reads the descriptor as data; android-v2's writer packs when
+# a kernel exists, so with none images stops at the kernel check before any
+# phone access.
 if [[ -x ../../bin/omamobile ]]; then
   if (cd ../.. && DEVICE=avalon KERNEL_OUT="$tmp/no-kernel" bin/omamobile images > "$tmp/log" 2>&1); then
-    fail "images accepts android-v2 before its writer exists"
+    fail "images accepts android-v2 without a kernel"
   fi
-  grep -q 'images refuses BOOT_METHOD=android-v2' "$tmp/log" \
+  grep -q 'build the kernel first' "$tmp/log" \
     || { cat "$tmp/log" >&2; fail "images fails for the wrong reason"; }
-  pass "bin/omamobile parses the descriptor and refuses android-v2 in images"
+  pass "bin/omamobile parses the descriptor; images reaches the kernel check"
 else
   pass "# skip: no bin/omamobile beside this package"
 fi

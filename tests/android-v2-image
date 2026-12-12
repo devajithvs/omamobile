@@ -1,0 +1,106 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# android-v2: bin/omamobile images packs the one header-v2 boot image this
+# phone's ABL starts (the shape scripts/test_image.sh in nord4_mainline
+# builds): the plain Image, the shared initramfs as the inline ramdisk and the
+# board DTB in the v2 dtb area, at the descriptor's load offsets. The image is
+# unpacked with AOSP's unpack_bootimg.py; its cmdline is the descriptor's,
+# with no loop-file or test-root parameter (the installed root is the userdata
+# partition). A CMDLINE over the header's 512 B field and one carrying
+# nord4.rootfs_file are refused before anything is packed. No phone is
+# touched.
+#
+# Skips when AOSP's mkbootimg is not under MKBOOTIMG_DIR or
+# $SRC_DIR/system/tools/mkbootimg (set SRC_DIR in omamobile.conf, or run
+# tools/fetch-toolchain).
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+fail() { printf 'not ok - %s\n' "$1" >&2; exit 1; }
+pass() { printf 'ok - %s\n' "$1"; }
+skip() { printf 'ok - # skip: %s\n' "$1"; exit 0; }
+
+SRC_DIR=$(source ./omamobile.conf; [[ -f omamobile.local.conf ]] && source ./omamobile.local.conf; echo "$SRC_DIR")
+if [[ -z ${MKBOOTIMG_DIR:-} ]]; then
+  MKBOOTIMG_DIR=$SRC_DIR/system/tools/mkbootimg
+fi
+[[ -f $MKBOOTIMG_DIR/mkbootimg.py && -f $MKBOOTIMG_DIR/unpack_bootimg.py ]] ||
+  skip "no AOSP mkbootimg.py/unpack_bootimg.py under $MKBOOTIMG_DIR"
+
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+R=$t/repo K=$t/out
+mkdir -p "$R/bin" "$R/device/avalon" "$t/bin"
+cp bin/omamobile "$R/bin/omamobile"
+cp device/avalon/device.conf "$R/device/avalon/device.conf"
+printf 'DEVICE="${DEVICE:-avalon}"\nSRC_DIR=%s\nMKBOOTIMG_DIR=%s\n' "$SRC_DIR" "$MKBOOTIMG_DIR" > "$R/omamobile.conf"
+# Any phone command is a failure: images never talks to a phone.
+for cmd in fastboot adb ssh; do
+  # shellcheck disable=SC2016 # the fixture reads its own exported path
+  printf '#!/bin/sh\necho called >> "$CALLS"\nexit 97\n' > "$t/bin/$cmd"
+  chmod +x "$t/bin/$cmd"
+done
+export CALLS="$t/calls"
+rm -f "$CALLS"
+
+# A stub kernel output: a random Image, initramfs and board DTB. The writer
+# copies them; unpack_bootimg and cmp prove the bytes survive.
+mkdir -p "$K/arch/arm64/boot/dts/qcom"
+head -c 4096 /dev/urandom > "$K/arch/arm64/boot/Image"
+head -c 2048 /dev/urandom > "$K/initramfs.cpio.lz4"
+head -c 1024 /dev/urandom > "$K/arch/arm64/boot/dts/qcom/lamma-oneplus-avalon.dtb"
+image() { (cd "$R" && DEVICE=avalon KERNEL_OUT="$K" PATH="$t/bin:$PATH" bin/omamobile images) > "$t/log" 2>&1; }
+
+image || { cat "$t/log"; fail "android-v2 images runs"; }
+[[ -f $K/images/boot.img ]] || { cat "$t/log"; fail "android-v2 images wrote boot.img"; }
+[[ $(cat "$K/images/DEVICE") == avalon ]] || fail "the image records its device"
+[[ ! -e $CALLS ]] || fail "images reached a phone command"
+
+python3 "$MKBOOTIMG_DIR/unpack_bootimg.py" --boot_img "$K/images/boot.img" --out "$t/unpacked" > "$t/unpack.txt" 2>&1 ||
+  { cat "$t/unpack.txt"; fail "unpack_bootimg reads the packed image"; }
+for field in 'boot image header version: 2' 'page size: 4096' \
+    'kernel load address: 0x00008000' 'ramdisk load address: 0x01000000' \
+    'kernel tags load address: 0x00000100' 'dtb address: 0x0000000001f00000'; do
+  grep -qx "$field" "$t/unpack.txt" || { cat "$t/unpack.txt"; fail "the header has '$field'"; }
+done
+cmdline=$(sed -n 's/^CMDLINE="\(.*\)"$/\1/p' "$R/device/avalon/device.conf")
+[[ -n $cmdline ]] || fail "the descriptor has a CMDLINE"
+got=$(sed -n 's/^command line args: //p' "$t/unpack.txt")
+[[ $got == "$cmdline" ]] || fail "the image's cmdline is the descriptor's"
+case " $got " in
+  *" nord4.rootfs_file="*|*" nord4.rootfs_persistent="*|*" nord4.test_id="*|*" nord4.deadman="*)
+    fail "the install image's cmdline carries a loop-file or test-root parameter" ;;
+esac
+case " $got " in *" rdinit=/init "*) ;; *) fail "the install image's cmdline keeps rdinit=/init" ;; esac
+cmp -s "$t/unpacked/kernel" "$K/arch/arm64/boot/Image" || fail "the image's kernel is the built Image"
+cmp -s "$t/unpacked/ramdisk" "$K/initramfs.cpio.lz4" || fail "the image's ramdisk is the shared initramfs"
+cmp -s "$t/unpacked/dtb" "$K/arch/arm64/boot/dts/qcom/lamma-oneplus-avalon.dtb" || fail "the image's DTB is the board DTB"
+# The installed root is the userdata partition: the shared init hands over to
+# it, and the image names no other root.
+grep -q 'PARTNAME=userdata' initramfs/init || fail "the shared init hands over to the userdata partition"
+pass "android-v2 images packs the header-v2 image (unpacked: v2, 4096, the descriptor's offsets, cmdline and bytes)"
+
+# The header's 512 B cmdline field, and the installed root: both refused
+# before mkbootimg runs.
+rewrite_cmdline() {  # VALUE: replace CMDLINE in the fixture descriptor
+  python3 -I - "$R/device/avalon/device.conf" "$1" <<'PY'
+import re, sys
+path, value = sys.argv[1], sys.argv[2]
+text = open(path).read()
+text, n = re.subn(r'^CMDLINE="[^"]*"$', 'CMDLINE="%s"' % value, text, flags=re.M)
+if n != 1:
+    sys.exit(1)
+open(path, "w").write(text)
+PY
+}
+cp "$R/device/avalon/device.conf" "$t/device.conf"
+rewrite_cmdline "$(printf 'x%.0s' {1..520})" || fail "the fixture CMDLINE is rewritten"
+rm -rf "$K/images"
+if image; then fail "images accepts a CMDLINE over 512 B"; fi
+grep -q "over the header's 512 B field" "$t/log" || { cat "$t/log"; fail "the long CMDLINE is refused by name"; }
+[[ ! -e $K/images/boot.img ]] || fail "a refused long CMDLINE writes no image"
+rewrite_cmdline 'rdinit=/init nord4.rootfs_file=/nord4-1211.img' || fail "the fixture CMDLINE is rewritten"
+if image; then fail "images accepts nord4.rootfs_file"; fi
+grep -q 'test/loop-file root parameter' "$t/log" || { cat "$t/log"; fail "nord4.rootfs_file is refused by name"; }
+[[ ! -e $K/images/boot.img ]] || fail "a refused loop-file cmdline writes no image"
+cp "$t/device.conf" "$R/device/avalon/device.conf"
+[[ ! -e $CALLS ]] || fail "a refused image reached a phone command"
+pass "a CMDLINE over 512 B or carrying nord4.rootfs_file is refused before packing"

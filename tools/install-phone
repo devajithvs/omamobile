@@ -12,7 +12,8 @@
 #     allowlist (UFS_RW);
 #   - "fastboot flash userdata" with the root image (this ERASES userdata:
 #     stock Android on slot A needs a factory reset if it is ever booted again);
-#   - "fastboot --set-active=b", then "fastboot reboot".
+#   - "fastboot --set-active=b", then "fastboot continue" (never "fastboot
+#     reboot": misc can still say boot-recovery; AGENTS.md rule 11d).
 # It has no code path for any other partition, and never uses -w, --slot,
 # "flashing" or an unsuffixed partition name. Slot A, the bootloader, radio,
 # persist, efs, modem, devinfo and vbmeta are never touched.
@@ -24,7 +25,7 @@
 # again just before the first flash (a change stops it). Then it writes
 # "fastboot flash <image>_<target>" per BOOT_IMAGES entry (each <image>_b on
 # UFS_RW, the guard's slot form), "fastboot flash userdata", and "fastboot
-# reboot", and nothing else: no --set-active, no slot check, never the other
+# continue", and nothing else: no --set-active, no slot check, never the other
 # slot. That replaces Android on the phone; the way back is Google's factory
 # image. boot-update.conf gets SLOT=<target>, and the ramdisk image must
 # carry the storage guard's running-slot marker (/etc/omamobile-ufs-rw-slot
@@ -506,7 +507,7 @@ PY
   if ((fmt == 1)); then
     [[ ${M[require_matching_bootloader_slots]} == true ]] || die "manifest.json must require both bootloader slots to match"
     [[ ${M[allowlist]} == "${allow[*]}" ]] || die "manifest.json's storage-guard allowlist (${M[allowlist]}) is not the descriptor's ($UFS_RW)"
-    [[ ${M[after]} == "set-active b,reboot" ]] || die "manifest.json must end with set-active b and reboot, nothing else (has: ${M[after]})"
+    [[ ${M[after]} == "set-active b,continue" ]] || die "manifest.json must end with set-active b and continue, nothing else (has: ${M[after]})"
     # Exactly the descriptor's slot B images, in its order, then userdata
     for p in $BOOT_IMAGES; do
       want_writes+=("${p}_b images/$p.img $(stat -c %s "$here/images/$p.img") ${avb_size[$p]:--} false")
@@ -517,10 +518,10 @@ PY
   else
     # Format 2: the running slot's images. The slot is the phone's, read at
     # the install, never the manifest's; the manifest names which slots may
-    # be it, the guard that opens it, and nothing after the writes but reboot
+    # be it, the guard that opens it, and nothing after the writes but continue
     [[ ${M[tool]} == fastboot && ${M[slot]} == active ]] || die "manifest.json's format 2 install must be fastboot on the active slot"
     [[ ${M[accept]} == "$ACTIVE_SLOTS" ]] || die "manifest.json accepts current slots '${M[accept]}', but the descriptor's INSTALL_ACTIVE_SLOTS is '$ACTIVE_SLOTS'"
-    [[ ${M[after]} == reboot ]] || die "manifest.json must end with reboot, nothing else (has: ${M[after]})"
+    [[ ${M[after]} == continue ]] || die "manifest.json must end with continue, nothing else (has: ${M[after]})"
     guard_images="" guard_also=""
     for p in "${allow[@]}"; do
       if [[ $p == *_b ]]; then guard_images+="${guard_images:+ }${p%_b}"; else guard_also+="${guard_also:+ }$p"; fi
@@ -1337,7 +1338,7 @@ echo "These commands, and only these, will run:"
 for p in $BOOT_IMAGES; do echo "    fastboot flash ${p}_$target ${image_file[$p]}"; done
 echo "    fastboot flash userdata $userdata_image"
 ((fmt == 2)) || echo "    fastboot --set-active=b"
-echo "    fastboot reboot"
+echo "    fastboot continue"
 echo
 if ((fmt == 2)); then
   echo "Android on this phone is REPLACED: Omamobile is written over the system"
@@ -1382,7 +1383,7 @@ if ((fmt == 2 && !dry)); then
   slot_flags_read after
   slot_flags_line after "after the writes"
 fi
-run reboot
+run continue
 if ((dry)); then
   if ((slot_probe_dry)); then
     say "Dry run done: nothing was written to the phone, and the other bootloader slot was not checked (the real run checks it first)"

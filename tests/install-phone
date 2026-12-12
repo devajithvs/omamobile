@@ -137,7 +137,7 @@ if [[ -f $T/state ]]; then
       fi
       save ;;
     flash\ *) [[ $2 == userdata ]] && cp "$3" "$T/userdata.flashed" ;;
-    reboot) ;;
+    continue) ;;
     *) exit 1 ;;
   esac
   exit 0
@@ -220,7 +220,7 @@ expected="    would run: fastboot -s FAKE123 flash boot_b $t/images/boot.img
     would run: fastboot -s FAKE123 flash dtbo_b $t/images/dtbo.img
     would run: fastboot -s FAKE123 flash userdata $t/work/root.simg
     would run: fastboot -s FAKE123 --set-active=b
-    would run: fastboot -s FAKE123 reboot"
+    would run: fastboot -s FAKE123 continue"
 [[ $(grep 'would run:' "$t/out") == "$expected" ]] || { grep 'would run:' "$t/out"; fail "the dry run prints exactly the allowed commands"; }
 [[ -z $(flashing_calls) ]] || fail "a dry run only reads variables: $(flashing_calls)"
 grep -qF 'correct horse' "$t/out" && fail "the Wi-Fi password is never printed"
@@ -243,10 +243,10 @@ want="-s FAKE123 flash boot_b $t/images/boot.img
 -s FAKE123 flash dtbo_b $t/images/dtbo.img
 -s FAKE123 flash userdata $t/work/root.simg
 -s FAKE123 --set-active=b
--s FAKE123 reboot"
+-s FAKE123 continue"
 [[ $(flashing_calls) == "$want" ]] || { flashing_calls; fail "a run sends exactly the allowed commands"; }
 grep -c 'bootloader cloudripper-17.0-15199429 on both slots$' "$t/out" >/dev/null || fail "per-slot versions from the phone are compared as they are"
-pass "full run: fastboot gets exactly slot B's images, userdata, set-active b, reboot (per-slot versions reported: no slot round trip)"
+pass "full run: fastboot gets exactly slot B's images, userdata, set-active b, continue (per-slot versions reported: no slot round trip)"
 
 flashed=$t/userdata.flashed
 if command -v simg2img >/dev/null && [[ $(head -c4 "$flashed" | od -An -tx1 | tr -d ' ') == 3aff26ed ]]; then
@@ -942,7 +942,7 @@ if command -v gpg >/dev/null; then
   mrefuse "a slot A write" 'm["install"]["writes"][0]["partition"] = "boot_a"' "writes are not exactly slot B"
   mrefuse "a missing userdata write" 'm["install"]["writes"].pop()' "writes are not exactly slot B"
   mrefuse "a wrong partition size" 'm["install"]["writes"][0]["partition_size"] = 4096' "writes are not exactly slot B"
-  mrefuse "another step after the writes" 'm["install"]["after"].append("erase misc")' "set-active b and reboot, nothing else"
+  mrefuse "another step after the writes" 'm["install"]["after"].append("erase misc")' "set-active b and continue, nothing else"
   mrefuse "a wider allowlist" 'm["install"]["storage_guard_allowlist"].append("persist")' "storage-guard allowlist"
   mrefuse "an unlisted bundle file" 'm["files"] = [f for f in m["files"] if f["path"] != "images/dtbo.img"]' "does not list exactly the bundle's files"
   mrefuse "a wrong file checksum" 'm["files"][0]["sha256"] = "0" * 64' "does not match manifest.json"
@@ -1145,7 +1145,7 @@ pass "--serial: only the named phone is read or written"
 # --- Format 2: the slot the phone runs from (INSTALL_SLOT=active) -----------
 # No device has it yet (docs/ACTIVE-SLOT-PLAN.md). The target is the phone's
 # current-slot, one of INSTALL_ACTIVE_SLOTS, read again just before the first
-# flash; only <image>_<target> and userdata are written, then reboot: no
+# flash; only <image>_<target> and userdata are written, then continue: no
 # --set-active, no slot check, whatever the other slot reports.
 # The images: as above, with the storage guard's running-slot marker in the
 # ramdisk ($t/images2), or without it ($t/images)
@@ -1188,14 +1188,14 @@ expected="    would run: fastboot -s FAKE123 flash boot_a $t/images2/boot.img
     would run: fastboot -s FAKE123 flash vendor_kernel_boot_a $t/work/ramdisk/vendor_kernel_boot.img
     would run: fastboot -s FAKE123 flash dtbo_a $t/images2/dtbo.img
     would run: fastboot -s FAKE123 flash userdata $t/work/root.simg
-    would run: fastboot -s FAKE123 reboot"
-[[ $(grep 'would run:' "$t/out") == "$expected" ]] || { grep 'would run:' "$t/out"; fail "a format 2 dry run prints slot a's images, userdata and reboot, nothing else"; }
+    would run: fastboot -s FAKE123 continue"
+[[ $(grep 'would run:' "$t/out") == "$expected" ]] || { grep 'would run:' "$t/out"; fail "a format 2 dry run prints slot a's images, userdata and continue, nothing else"; }
 [[ -z $(flashing_calls) ]] || fail "a format 2 dry run only reads variables: $(flashing_calls)"
 grep -c 'Android on this phone is REPLACED' "$t/out" >/dev/null && grep -c "Google's factory image" "$t/out" >/dev/null ||
   { cat "$t/out"; fail "the format 2 plan says Android is replaced and the way back is Google's factory image"; }
 grep -c 'fastboot --set-active' "$t/out" >/dev/null && fail "the format 2 plan has no --set-active"
 grep -c 'slot b reads as a system that has started' "$t/out" >/dev/null || fail "the plan says a started slot b is left as it is"
-pass "format 2 dry run: slot a's images, userdata and reboot, no --set-active, the per-slot bootloaders not compared"
+pass "format 2 dry run: slot a's images, userdata and continue, no --set-active, the per-slot bootloaders not compared"
 
 install --images "$t/images2" || { cat "$t/out"; fail "a format 2 install on slot a succeeds"; }
 want="-s FAKE123 flash boot_a $t/images2/boot.img
@@ -1204,8 +1204,8 @@ want="-s FAKE123 flash boot_a $t/images2/boot.img
 -s FAKE123 flash vendor_kernel_boot_a $t/work/ramdisk/vendor_kernel_boot.img
 -s FAKE123 flash dtbo_a $t/images2/dtbo.img
 -s FAKE123 flash userdata $t/work/root.simg
--s FAKE123 reboot"
-[[ $(flashing_calls) == "$want" ]] || { flashing_calls; fail "a format 2 run sends exactly slot a's images, userdata and reboot"; }
+-s FAKE123 continue"
+[[ $(flashing_calls) == "$want" ]] || { flashing_calls; fail "a format 2 run sends exactly slot a's images, userdata and continue"; }
 [[ $(grep -c '^-s FAKE123 getvar all$' "$t/fastboot.log") == 3 ]] || fail "the phone is read three times: the first look, the gate before the first flash, the read-back"
 grep -c 'Done. The phone starts Omamobile from slot a' "$t/out" >/dev/null || fail "a format 2 run ends with the slot it wrote"
 flashed=$t/userdata.flashed
@@ -1217,7 +1217,7 @@ fi
 [[ $(debugfs -R 'cat /etc/omamobile/boot-update.conf' "$flashed" 2>/dev/null | tail -c 15 | od -An -tx1 | tr -d ' \n') == \
    "$(printf 'AUTO_WRITE=yes\n' | od -An -tx1 | tr -d ' \n')" ]] ||
   fail "boot-update.conf ends with AUTO_WRITE=yes and a newline"
-pass "format 2 install on slot a: exactly <image>_a, userdata, reboot; boot-update.conf SLOT=a"
+pass "format 2 install on slot a: exactly <image>_a, userdata, continue; boot-update.conf SLOT=a"
 
 # A phone on slot b where only a is accepted: current-slot-not-accepted,
 # nothing written, and no advice to switch slots
@@ -1229,7 +1229,7 @@ grep -c -- '--set-active' "$t/out" >/dev/null && fail "the stop never advises --
 # Accepted (INSTALL_ACTIVE_SLOTS="a b"): the install writes slot b
 active_descriptor "a b" > "$R/device/testdev/device.conf"
 install --images "$t/images2" || { cat "$t/out"; fail "a format 2 install on an accepted slot b succeeds"; }
-[[ $(flashing_calls) == "$(sed 's/_a /_b /' <<<"$want")" ]] || { flashing_calls; fail "a format 2 run on slot b sends exactly slot b's images, userdata and reboot"; }
+[[ $(flashing_calls) == "$(sed 's/_a /_b /' <<<"$want")" ]] || { flashing_calls; fail "a format 2 run on slot b sends exactly slot b's images, userdata and continue"; }
 flashed=$t/userdata.flashed
 if command -v simg2img >/dev/null && [[ $(head -c4 "$flashed" | od -An -tx1 | tr -d ' ') == 3aff26ed ]]; then
   simg2img "$flashed" "$t/flashed.img"; flashed=$t/flashed.img
@@ -1260,7 +1260,7 @@ rm -f "$t/listed-for"
 vars2 a; vars2 b "$t/vars.at.2"
 if install --images "$t/images2"; then fail "a slot changed after the writes stops the install"; fi
 grep -c "after the writes the phone reports current slot 'b', not a: it is not restarted" "$t/out" >/dev/null || { cat "$t/out"; fail "says the slot changed after the writes"; }
-[[ $(flashing_calls) == "$(sed '$d' <<<"$want")" ]] || { flashing_calls; fail "a slot changed after the writes: the writes, and no reboot"; }
+[[ $(flashing_calls) == "$(sed '$d' <<<"$want")" ]] || { flashing_calls; fail "a slot changed after the writes: the writes, and no continue"; }
 rm -f "$t/vars.at."*
 pass "format 2: a slot change between the first look and the first flash stops the install before any write; so do another serial or a phone gone from fastboot at that gate; a slot changed after the writes gets no restart"
 
@@ -1303,7 +1303,7 @@ vars2 a
 printf 'BOOTLOADER_SLOT_PROBE=yes\n' >> "$R/device/testdev/device.conf"
 install --images "$t/images2" --reinstall --bootloader-slots-match other --measure-other-slot ||
   { cat "$t/out"; fail "a format 2 install ignores --reinstall, --bootloader-slots-match and --measure-other-slot"; }
-[[ $(flashing_calls) == "$want" ]] || { flashing_calls; fail "with those options: still exactly slot a's images, userdata and reboot"; }
+[[ $(flashing_calls) == "$want" ]] || { flashing_calls; fail "with those options: still exactly slot a's images, userdata and continue"; }
 grep -c 'are not used: this release installs on the slot the phone runs from' "$t/out" >/dev/null || fail "says those options are not used"
 pass "format 2: no slot check, and --reinstall, --bootloader-slots-match and --measure-other-slot are not used"
 
@@ -1353,7 +1353,7 @@ m = json.load(open(sys.argv[1]))
 i = m["install"]
 assert m["format"] == 2
 assert sorted(i) == sorted(["tool", "product", "require_unlocked_bootloader", "slot", "accept_current_slots", "writes", "after", "never", "storage_guard"]), sorted(i)
-assert i["slot"] == "active" and i["accept_current_slots"] == ["a"] and i["after"] == ["reboot"]
+assert i["slot"] == "active" and i["accept_current_slots"] == ["a"] and i["after"] == ["continue"]
 assert [w.get("image", w.get("partition")) for w in i["writes"]] == ["boot", "init_boot", "vendor_boot", "vendor_kernel_boot", "dtbo", "userdata"]
 assert i["writes"][-1] == {"partition": "userdata", "source": "root_image", "erases_userdata": True}
 assert i["storage_guard"] == {"slot": "running", "images": ["boot", "init_boot", "vendor_boot", "vendor_kernel_boot", "dtbo"],
@@ -1371,7 +1371,7 @@ b2refuse() {  # WHY PYTHON-EDIT EXPECTED-MESSAGE
   grep -qF -- "$3" "$t/out" || { cat "$t/out"; fail "names the problem with $1"; }
 }
 b2refuse "require_matching_bootloader_slots" 'm["install"]["require_matching_bootloader_slots"] = True' "other keys than format 2's"
-b2refuse "a set-active step" 'm["install"]["after"] = ["set-active b", "reboot"]' "must end with reboot, nothing else"
+b2refuse "a set-active step" 'm["install"]["after"] = ["set-active b", "continue"]' "must end with continue, nothing else"
 b2refuse "another accepted slot" 'm["install"]["accept_current_slots"] = ["a", "b"]' "INSTALL_ACTIVE_SLOTS is 'a'"
 b2refuse "a write to a named slot" 'm["install"]["writes"][0] = {"partition": "boot_a", "source": "images/boot.img", "size": 11, "partition_size": None}' "not exactly the running slot's images"
 b2refuse "an extra image" 'm["install"]["writes"].insert(0, {"image": "vbmeta", "source": "images/boot.img", "size": 11, "partition_size": None})' "not exactly the running slot's images"
@@ -1411,8 +1411,8 @@ pfb getvar all 2>&1
 pfb reboot bootloader' ]] || fail "the slot check sends only getvar all, --set-active=<slot> and reboot bootloader (no flash, erase, boot or oem)"
 sed 's/^/ /' <<<"$rest" | grep -nE '[^A-Za-z_]pfb( |$)' && fail "pfb is used only inside the slot check"
 [[ $(sed 's/^/;/' <<<"$code" | grep -oE '([;&|({]|then|do|else)\s*run\s[^|;)]*' | sed -E 's/^.*(run\s)/\1/; s/ +$//' | LC_ALL=C sort) == 'run --set-active=b
-run flash "$part" "$file"
-run reboot' ]] || fail "run() is called three times: flash, --set-active=b and reboot"
+run continue
+run flash "$part" "$file"' ]] || fail "run() is called three times: flash, --set-active=b and continue"
 [[ $(sed 's/^/ /' <<<"$code" | grep -oE '[^A-Za-z_p]fb [^(|;]*' | sed -E 's/^.*(fb )/\1/; s/ +$//' | LC_ALL=C sort) == 'fb "$@"
 fb getvar all 2>&1' ]] || fail "fb is called twice: getvar all, and run()'s write path"
 [[ $(grep -oE '"\$FASTBOOT" (-s "\$serial" "\$@"|[a-z-]+)' <<<"$code" | LC_ALL=C sort | uniq -c | sed -E 's/^ +//') == '2 "$FASTBOOT" -s "$serial" "$@"

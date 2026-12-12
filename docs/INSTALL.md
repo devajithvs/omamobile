@@ -135,7 +135,7 @@ Stock Android must be running from slot A, because Omamobile goes on slot B and 
    - **a Wi-Fi network and its password** (optional, but the first start finishes setting up faster with internet);
    - **your SSH public key** (Enter takes `~/.ssh/id_ed25519.pub`).
 
-   Then it shows the plan: five `fastboot flash` lines, each for a partition ending in `_b`, one `fastboot flash userdata`, then `fastboot --set-active=b` and `fastboot reboot`. Nothing else. Type `cheetah` when it asks, and it prints the commands instead of running them.
+   Then it shows the plan: five `fastboot flash` lines, each for a partition ending in `_b`, one `fastboot flash userdata`, then `fastboot --set-active=b` and `fastboot continue`. Nothing else. Type `cheetah` when it asks, and it prints the commands instead of running them.
 
    **If it stops about the bootloader slots** (both slots must carry the same bootloader version, and on some phones the bootloader only reports one of them), don't work around it: [open an issue](https://github.com/derekross/omamobile/issues) and we'll help.
 4. Install for real:

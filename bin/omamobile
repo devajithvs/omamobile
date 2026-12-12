@@ -178,9 +178,9 @@ load_device() {
   elif [[ $DEV_BOOT_METHOD == android-v2 ]]; then
     # One header-v2 boot.img: the kernel, the shared initramfs and the board
     # DTB in the v2 dtb area, at the load offsets the descriptor gives. Our
-    # ABL starts exactly that shape (scripts/test_image.sh). The writer does
-    # not exist yet: images, flash, push and the installer refuse the method
-    # until it packs the image and a RAM boot proves it.
+    # ABL starts exactly that shape (scripts/test_image.sh). images packs it;
+    # flash, push and the installer stay refused until a RAM boot of the
+    # packed image and a slot-B path are proven.
     for key in CODENAME SOC PACKAGE DTB BOOT_IMAGES UFS_RW INITRAMFS_INIT PANEL_SIZE; do
       p="DEV_$key"
       [[ -n ${!p:-} ]] || die "$file: $key is missing"
@@ -963,10 +963,6 @@ cmd_images() {
   # Tree-local mkbootimg is for qcom-abl.
   local tools="$MKBOOTIMG_DIR"
   [[ $DEV_BOOT_METHOD != ram-only ]] || die "images refuses BOOT_METHOD=ram-only"
-  # The port's next change is the header-v2 writer; until it exists and a RAM
-  # boot proves its image, refuse before the kernel and tool inputs are read.
-  [[ $DEV_BOOT_METHOD != android-v2 ]] ||
-    die "images refuses BOOT_METHOD=android-v2 (the header-v2 writer does not exist yet)"
   if [[ $DEV_BOOT_METHOD == qcom-abl ]]; then
     tools="$ROOT/system/tools/mkbootimg"
     [[ -f $tools/mkbootimg.py ]] || tools="$SRC_DIR/system/tools/mkbootimg"
@@ -1043,6 +1039,36 @@ cmd_images() {
       --second_offset "$DEV_SECOND_OFFSET" --tags_offset "$DEV_TAGS_OFFSET" \
       --output "$img/boot.img" || die "mkbootimg failed"
     rm -f "$img/Image.gz"
+    printf '%s\n' "$DEV_CODENAME" > "$img/DEVICE"
+    ls -lh "$img"/*.img
+    sha256sum "$img/boot.img"
+    return 0
+  fi
+
+  if [[ $DEV_BOOT_METHOD == android-v2 ]]; then
+    # This ABL starts one header-v2 boot.img whose non-kernel fields are the
+    # daily's (scripts/test_image.sh): the plain Image, the shared initramfs
+    # as the inline ramdisk, and the board DTB in the v2 dtb area, at the
+    # descriptor's load offsets. The cmdline is the install's: the v2 header
+    # holds 512 B, and a loop-file root or a test marker would make the image
+    # boot something other than the userdata root this install writes.
+    local cmdline="${DEV_CMDLINE:-}"
+    [[ $cmdline != *$'\n'* && $cmdline != *$'\r'* ]] ||
+      die "$DEVICE: CMDLINE must be one line"
+    (( ${#cmdline} < 512 )) ||
+      die "$DEVICE: the CMDLINE is ${#cmdline} B, over the header's 512 B field"
+    case " $cmdline " in
+      *" nord4.rootfs_file="*|*" nord4.rootfs_persistent="*|*" nord4.test_id="*|*" nord4.deadman="*)
+        die "$DEVICE: CMDLINE carries a test/loop-file root parameter; an installed android-v2 image boots the userdata root" ;;
+    esac
+    say "Boot image (header v2, DTB in the dtb area): $DEV_DTB"
+    python3 "$tools/mkbootimg.py" --header_version 2 \
+      --kernel "$boot/Image" --ramdisk "$KERNEL_OUT/initramfs.cpio.lz4" --dtb "$dtb" \
+      --cmdline "$cmdline" --pagesize "$DEV_PAGESIZE" --base "$DEV_BASE" \
+      --kernel_offset "$DEV_KERNEL_OFFSET" --ramdisk_offset "$DEV_RAMDISK_OFFSET" \
+      --second_offset "$DEV_SECOND_OFFSET" --tags_offset "$DEV_TAGS_OFFSET" \
+      --dtb_offset "$DEV_DTB_OFFSET" \
+      --output "$img/boot.img" || die "mkbootimg failed"
     printf '%s\n' "$DEV_CODENAME" > "$img/DEVICE"
     ls -lh "$img"/*.img
     sha256sum "$img/boot.img"
@@ -1312,7 +1338,7 @@ cmd_fastboot() {
   [[ $DEV_BOOT_METHOD != android-v0 ]] ||
     die "fastboot refuses BOOT_METHOD=android-v0 (RAM-only: reach fastboot by the buttons, see device/$DEVICE/NOTES.md)"
   [[ $DEV_BOOT_METHOD != android-v2 ]] ||
-    die "fastboot refuses BOOT_METHOD=android-v2 (no persistent install path yet; reach fastboot by the buttons)"
+    die "fastboot refuses BOOT_METHOD=android-v2 (no RAM-boot proof of the header-v2 image yet; reach fastboot by the buttons)"
   [[ $DEV_BOOT_METHOD != qcom-abl ]] ||
     die "fastboot refuses BOOT_METHOD=qcom-abl (panic path uncharacterized on this ABL; use the buttons — see device/$DEVICE/BRINGUP-M1.md)"
   in_fastboot && { say "Already in fastboot"; return 0; }
@@ -1361,7 +1387,7 @@ cmd_flash() {
   [[ $DEV_BOOT_METHOD != android-v0 ]] ||
     die "flash refuses BOOT_METHOD=android-v0 (RAM-only: fastboot boot \$KERNEL_OUT/images/boot.img)"
   [[ $DEV_BOOT_METHOD != android-v2 ]] ||
-    die "flash refuses BOOT_METHOD=android-v2 (the header-v2 writer and its slot-B test do not exist yet)"
+    die "flash refuses BOOT_METHOD=android-v2 (no RAM-boot proof or slot-B test of the header-v2 image yet)"
   [[ $DEV_BOOT_METHOD != qcom-abl ]] ||
     die "flash refuses BOOT_METHOD=qcom-abl (no in-tree day-2 update path yet; see device/$DEVICE/BRINGUP-M1.md)"
   images_for_device "$img"
@@ -1427,7 +1453,7 @@ cmd_push() {
   [[ $DEV_BOOT_METHOD != android-v0 ]] ||
     die "push refuses BOOT_METHOD=android-v0 (RAM-only: fastboot boot \$KERNEL_OUT/images/boot.img)"
   [[ $DEV_BOOT_METHOD != android-v2 ]] ||
-    die "push refuses BOOT_METHOD=android-v2 (the header-v2 writer and its slot-B test do not exist yet)"
+    die "push refuses BOOT_METHOD=android-v2 (no RAM-boot proof or slot-B test of the header-v2 image yet)"
   [[ $DEV_BOOT_METHOD != qcom-abl ]] ||
     die "push refuses BOOT_METHOD=qcom-abl (no in-tree day-2 update path yet; see device/$DEVICE/BRINGUP-M1.md)"
   images_for_device "$img"

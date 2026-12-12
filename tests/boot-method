@@ -679,12 +679,15 @@ done
 rm -rf "$tar"
 echo 'ok - kernel --release refuses on an aarch64 host before any container, and only there'
 
-# android-v2 (avalon) is a descriptor the validator reads, but its header-v2
-# writer does not exist yet: every path that would pack or write refuses it
-# before a kernel build or a phone, and the installer names the method.
+# android-v2 (avalon) is a descriptor the validator reads. images packs its
+# header-v2 image (tests/android-v2-image builds one), so with no kernel it
+# stops at the kernel check; fastboot, flash and push still refuse the method
+# before a phone, and the installer names the method.
 printf 'CODENAME=probe\nBOOT_METHOD=android-v2\nSOC=sm7675\nPACKAGE=omamobile-device-avalon\nDTB=qcom/lamma-oneplus-avalon.dtb\nBOOT_IMAGES=boot\nUFS_RW="boot_b userdata"\nINITRAMFS_INIT=/initramfs/init\nPANEL_SIZE=1240x2772\nPAGESIZE=4096\nBASE=0x00000000\nKERNEL_OFFSET=0x00008000\nRAMDISK_OFFSET=0x01000000\nSECOND_OFFSET=0x00f00000\nTAGS_OFFSET=0x00000100\nDTB_OFFSET=0x01f00000\n' \
   > "$t/repo/device/probe/device.conf"
-for cmd in images fastboot flash push; do
+if DEVICE=probe KERNEL_OUT="$t/no-kernel" "$t/repo/bin/omamobile" images > "$t/log" 2>&1; then fail "android-v2 images succeeds without a kernel"; fi
+grep -q 'build the kernel first' "$t/log" || fail "android-v2 images fails for the wrong reason"
+for cmd in fastboot flash push; do
   if DEVICE=probe KERNEL_OUT="$t/no-kernel" "$t/repo/bin/omamobile" "$cmd" > "$t/log" 2>&1; then fail "$cmd accepts android-v2"; fi
   grep -q "$cmd refuses BOOT_METHOD=android-v2" "$t/log" || fail "$cmd fails for the wrong reason"
 done
@@ -693,4 +696,4 @@ for dry in '' --dry-run; do
   grep -q 'unsupported BOOT_METHOD=android-v2;' "$t/log" || fail "the installer fails for the wrong reason"
 done
 [[ ! -e $t/calls && ! -e $t/work ]] || fail "android-v2 accessed a phone or prepared an image"
-echo 'ok - android-v2 parses; images/flash/push and both installer modes refuse it before phone access'
+echo 'ok - android-v2 parses; images reaches the kernel check, flash/push and both installer modes refuse it before phone access'

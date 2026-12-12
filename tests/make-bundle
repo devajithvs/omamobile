@@ -346,7 +346,7 @@ pass "a descriptor naming modem, vbmeta or modem_b stops the bundle, and the ear
 python3 -I - "$b/manifest.json" <<'PY' || fail "a slot-B bundle's install plan is format 1's, unchanged"
 import json, sys
 m = json.load(open(sys.argv[1]))
-want = {"after": ["set-active b", "reboot"],
+want = {"after": ["set-active b", "continue"],
         "never": ["slot A (any *_a partition)", "an unsuffixed partition name", "bootloader", "radio", "persist", "efs",
                   "modem", "devinfo", "vbmeta", "fastboot -w", "fastboot --slot", "fastboot flashing", "fastboot erase",
                   "fastboot format", "fastboot oem"],
@@ -395,7 +395,7 @@ m = json.load(open(sys.argv[1]))
 assert m["format"] == 2, m["format"]
 i = m["install"]
 want = {"tool": "fastboot", "product": "testdev", "require_unlocked_bootloader": True, "slot": "active",
-        "accept_current_slots": ["a"], "after": ["reboot"],
+        "accept_current_slots": ["a"], "after": ["continue"],
         "never": ["the slot the phone does not run from (any *_<other> partition)", "an unsuffixed partition name but userdata",
                   "bootloader", "radio", "persist", "efs", "modem", "devinfo", "vbmeta", "fastboot -w", "fastboot --slot",
                   "fastboot --set-active", "fastboot flashing", "fastboot erase", "fastboot format", "fastboot oem"],
