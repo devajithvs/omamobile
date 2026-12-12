@@ -45,6 +45,17 @@ grep -qx 'ConfigureWithoutCarrier=yes' "$tmp/root/usr/lib/systemd/network/20-usb
   || fail "the installed version is the package's"
 pass "the package stages no boot-time service, no binary and no boot files"
 
+# The GPU firmware is never shipped: the package carries the three request
+# names and their digests, from which the owner's own files are staged.
+fw=$tmp/root/usr/share/omamobile/device-avalon/gpu-firmware.tsv
+[[ -f $fw ]] || fail "the GPU firmware manifest is installed"
+[[ $(grep -vc '^#' "$fw") -eq 3 ]] || fail "the GPU manifest lists exactly three files"
+for f in qcom/gen71100_sqe.fw qcom/gen71100_gmu.bin qcom/lamma/gen71100_zap.mbn; do
+  grep -q "$f" "$fw" || fail "the GPU manifest names $f"
+done
+[[ ! -e $tmp/root/usr/lib/firmware ]] || fail "the package ships no firmware"
+pass "the GPU firmware manifest names the three Adreno files and stages none"
+
 # bin/omamobile reads the descriptor as data and refuses the method it
 # cannot pack yet, before any kernel or phone access.
 if [[ -x ../../bin/omamobile ]]; then

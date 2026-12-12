@@ -127,3 +127,19 @@ the G68 backport (0003) once a Mesa release carries it.
 On the Pixel 6 Pro (raven) the G78 patch runs GLES 3.1 with Hyprland on
 top. It needs the kernel's AArch64 page-table quirk for gs101 in
 Panfrost, or every fragment job faults.
+
+## avalon (OnePlus Nord 4)
+
+This package is the Pixel build: panfrost/panthor Vulkan and Gallium only, and
+it has no `msm_dri.so`. The Nord 4's Adreno 735 runs on **freedreno**, so an
+avalon root takes ALARM's `mesa` from `extra` (`1:26.3.1-3` at S1), not this
+package, and it must not set `IgnorePkg = mesa`. The reason is the device
+table: the Avalon DTB carries no `speed_bin` cell, so the kernel reports
+`MSM_PARAM_CHIP_ID` as `0xffff43030B00`, and mesa's FD735 row is the no-speedbin
+`GPUId(chip_id=0xffff43030B00)` added upstream in 26.3.0 (`9c82a78f18d`). A
+Mesa older than that (26.0.8 on the daily's Ubuntu image, or this 26.2.4) needs
+the record patched in, which is what `nord4_mainline`'s
+`image/mesa/0001-freedreno-add-the-FD735-no-speedbin-fallback-record.patch`
+does for 26.0.8. The other half of the GPU bring-up is the three Adreno
+firmware files, never shipped; `packages/omamobile-device-avalon/firmware/
+gpu-firmware.tsv` lists them with their digests.

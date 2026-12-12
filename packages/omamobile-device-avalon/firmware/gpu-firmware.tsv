@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# The Adreno 735 firmware the avalon kernel requests. Firmware is never
+# shipped: stage the owner's own files (the factory images, or the daily's
+# /lib/firmware) to these names under /usr/lib/firmware and verify the
+# digest before the root boots. Without the first two the msm GPU probe
+# never finishes, every GET_PARAM returns -ENXIO and Hyprland's freedreno
+# context fails (F0752); the third is the SCM zap shader. Paths are the
+# kernel's request names (adreno_request_fw and the zap load).
+#
+# source name<TAB>destination under /usr/lib/firmware<TAB>sha256
+gen71100_sqe.fw	qcom/gen71100_sqe.fw	eee95622aa1e487e96de55469a65c5642ce9b8c724f9da768c79fe54df760eff
+gen71100_gmu.bin	qcom/gen71100_gmu.bin	435c7bac9a328b8a100df930b84b65b4d579e42be44785d0e60e3729291bb864
+gen71100_zap.mbn	qcom/lamma/gen71100_zap.mbn	74e241837ab1c2786b50b653d32df243f37ab53afda181efbfad63220ca46f6a

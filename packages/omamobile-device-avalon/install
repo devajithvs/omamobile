@@ -14,3 +14,5 @@ install -Dm644 vendor/systemd/network/20-usb0.network \
   "$destination/usr/lib/systemd/network/20-usb0.network"
 install -Dm644 LICENSE "$destination/usr/share/licenses/omamobile-device-avalon/LICENSE"
 install -Dm644 version "$destination/usr/share/omamobile/device-avalon/version"
+install -Dm644 firmware/gpu-firmware.tsv \
+  "$destination/usr/share/omamobile/device-avalon/gpu-firmware.tsv"
