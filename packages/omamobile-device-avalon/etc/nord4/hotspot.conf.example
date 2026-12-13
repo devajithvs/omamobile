@@ -1,0 +1,25 @@
+# The hotspot's owner-chosen values, read by nord4-hotspot.sh (F0303).
+#
+# Copy this file to /etc/nord4/hotspot.conf, uncomment and set SSID and PASSPHRASE,
+# and chmod 0600. The image ships no such file, and nord4-hotspot.service refuses to
+# start without it, so no radio is ever configured from a value in this repo.
+#
+# Nothing here is used unless the owner starts the unit: the phone's Wi-Fi is the
+# uplink, and the AP shares its one radio with it on a single channel (F0303).
+#
+#SSID=nord4
+#PASSPHRASE=
+#
+# Optional. CHANNEL is the AP's channel when wlan0 is not associated; with wlan0
+# associated the AP takes the STA's channel and this value is ignored. 1-11 is
+# 2.4 GHz, 36-144 is 5 GHz; omit for 1.
+#CHANNEL=1
+#
+# Optional. The AP vdev and the uplink interface. Leave both unset unless a test
+# needs another name; the unit's firewall snippet and dnsmasq follow these.
+#AP_IF=wlan1
+#UPLINK=wlan0
+#
+# Optional. The AP's /24, the uplink-side address being <SUBNET>.1. Pick one that
+# does not collide with the LAN the phone joined.
+#SUBNET=192.168.142

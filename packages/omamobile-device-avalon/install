@@ -6,9 +6,11 @@
 # container, F0751/F0756) or brings up a platform service the daily runs (the
 # charge ceiling, the ADSP/CDSP, the regulatory domain, the GPU OPP cap, the
 # touch boost, the panel brightness, rmtfs/tqftpserv, the watchdog, the clock
-# epoch). All are hang-safe: a refusal is logged and a failed oneshot keeps the
-# unit successful, so none can block boot. The one-shot 85% target is started
-# on demand from the launcher (polkit, active local user) and is not enabled.
+# epoch, the GNSS bridge). All are hang-safe: a refusal is logged and a failed
+# oneshot keeps the unit successful, so none can block boot. The one-shot 85%
+# target is started on demand from the launcher (polkit, active local user) and
+# is not enabled. ufw and the hotspot are installed DISABLED: the installed
+# root's firstboot baseline stays until the owner arms them (F0107, F0303).
 #   ./install DESTDIR
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
@@ -43,16 +45,35 @@ install -Dm644 applications/nord4-charge-full.desktop \
 # modem's rmtfs/tqftpserv, the watchdogs and the clock epoch.
 for s in nord4-firmware.sh nord4-adsp.sh nord4-cdsp.sh nord4-regdom.sh \
          nord4-gpu-opp.sh nord4-touch-boost nord4-panel-brightness \
-         nord4-self-reboot.sh nord4-test-watchdog; do
+         nord4-self-reboot.sh nord4-test-watchdog \
+         nord4-ufw.sh nord4-hotspot.sh nord4-gnss.sh; do
   install -Dm755 "bin/$s" "$destination/usr/bin/$s"
 done
+# The GNSS client, the NMEA bridge and the patched libqmi travel together under
+# /usr/lib/nord4; the daily's script points LD_LIBRARY_PATH at that directory.
+install -Dm755 lib/nord4/nord4-gnss "$destination/usr/lib/nord4/nord4-gnss"
+install -Dm755 lib/nord4/nord4-nmea-serve "$destination/usr/lib/nord4/nord4-nmea-serve"
+install -Dm644 lib/nord4/libqmi-glib.so.5.10.0 \
+  "$destination/usr/lib/nord4/libqmi-glib.so.5.10.0"
+ln -sfn libqmi-glib.so.5.10.0 "$destination/usr/lib/nord4/libqmi-glib.so.5"
 for u in nord4-firmware.service nord4-adsp.service nord4-cdsp.service \
          nord4-regdom.service nord4-gpu-opp.service nord4-touch-boost.service \
          nord4-panel-brightness.service nord4-rmtfs.service \
          nord4-tqftpserv.service nord4-test-watchdog.service \
-         nord4-self-reboot.service nord4-clock-save.service; do
+         nord4-self-reboot.service nord4-clock-save.service \
+         nord4-ufw.service nord4-hotspot.service \
+         nord4-gnss.service nord4-nmea-serve.service; do
   install -Dm644 "systemd/$u" "$destination/usr/lib/systemd/system/$u"
 done
+install -Dm644 etc/systemd/system/geoclue.service.d/10-nord4-nmea.conf \
+  "$destination/usr/lib/systemd/system/geoclue.service.d/10-nord4-nmea.conf"
+install -Dm644 etc/ssh/sshd_config.d/20-omamobile-password.conf \
+  "$destination/etc/ssh/sshd_config.d/20-omamobile-password.conf"
+install -Dm644 etc/hostapd/nord4-hostapd.conf \
+  "$destination/etc/hostapd/nord4-hostapd.conf"
+install -Dm644 etc/nord4/hotspot.nft "$destination/etc/nord4/hotspot.nft"
+install -Dm644 etc/nord4/hotspot.conf.example \
+  "$destination/etc/nord4/hotspot.conf.example"
 install -Dm644 systemd/nord4-clock.timer \
   "$destination/usr/lib/systemd/system/nord4-clock.timer"
 install -Dm644 etc/systemd/system.conf.d/10-nord4-watchdog.conf \
@@ -80,10 +101,12 @@ for u in nord4-adsp.service nord4-cdsp.service nord4-regdom.service \
          nord4-gpu-opp.service nord4-touch-boost.service \
          nord4-panel-brightness.service nord4-rmtfs.service \
          nord4-tqftpserv.service nord4-test-watchdog.service \
-         nord4-self-reboot.service; do
+         nord4-self-reboot.service nord4-gnss.service \
+         nord4-nmea-serve.service; do
   ln -sf "/usr/lib/systemd/system/$u" \
     "$destination/etc/systemd/system/multi-user.target.wants/$u"
 done
+# nord4-ufw.service and nord4-hotspot.service are installed with no wants link.
 install -d "$destination/etc/systemd/system/timers.target.wants"
 ln -sf /usr/lib/systemd/system/nord4-clock.timer \
   "$destination/etc/systemd/system/timers.target.wants/nord4-clock.timer"

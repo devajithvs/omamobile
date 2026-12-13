@@ -1,0 +1,26 @@
+# The hotspot's NAT and forwarding, loaded by nord4-hotspot.sh and deleted by the
+# unit's stop path (F0303).
+#
+# One masquerade rule for the AP's subnet out of the Wi-Fi uplink, and the two
+# forwarding directions the reply path needs. The kernel carries NF_TABLES,
+# NFT_NAT and NFT_MASQ built in (F0303), so this file is the whole netfilter side.
+#
+# The interface names and the subnet are the placeholders nord4-hotspot.sh fills
+# from /etc/nord4/hotspot.conf. The table is this project's own, so removal is
+# exact and never touches ufw's or docker's tables.
+#
+# With ufw enabled, its DEFAULT_FORWARD_POLICY=DROP applies independently of the
+# chain below; the attended test runs before the firewall is armed, and the plan
+# records the route rule an armed firewall needs.
+table inet nord4_hotspot {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		iifname "__AP_IF__" oifname "__UPLINK__" accept
+		iifname "__UPLINK__" oifname "__AP_IF__" ct state established,related accept
+	}
+
+	chain postrouting {
+		type nat hook postrouting priority srcnat; policy accept;
+		oifname "__UPLINK__" ip saddr __SUBNET__.0/24 masquerade
+	}
+}

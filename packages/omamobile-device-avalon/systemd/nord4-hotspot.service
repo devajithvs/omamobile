@@ -1,0 +1,28 @@
+[Unit]
+Description=Wi-Fi hotspot: hostapd on the spare vdev, dnsmasq and one masquerade rule
+Documentation=file:///usr/bin/nord4-hotspot.sh
+# Installed DISABLED (F0303): the phone's Wi-Fi is its uplink, and the AP shares
+# that one radio on a single channel. Nothing starts it at boot; the owner runs
+# `systemctl start nord4-hotspot` for the attended test (docs/plans/wireless.md),
+# and the plan explains why the STA and the AP must share a channel.
+#
+# No /etc/nord4/hotspot.conf means no SSID and no passphrase: the unit then does
+# nothing at all, so an accidental enable cannot bring up an open network.
+ConditionPathExists=/etc/nord4/hotspot.conf
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/nord4-hotspot.sh start
+# The stop path deletes the AP vdev and the nft table; it runs however hostapd
+# ended, including a crash, so a failed start leaves no half-armed network.
+ExecStop=/usr/bin/nord4-hotspot.sh stop
+ExecStopPost=/usr/bin/nord4-hotspot.sh stop
+# hostapd is the main process; dnsmasq and anything else the start path spawned
+# share the cgroup and go with it.
+KillMode=control-group
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

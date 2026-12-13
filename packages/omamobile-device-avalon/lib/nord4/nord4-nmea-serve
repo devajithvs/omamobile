@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""nord4-nmea-serve -- fan the GNSS pty out to GeoClue's NMEA socket.
+
+Why: nord4-gnss owns the modem's QMI LOC session and writes every NMEA
+sentence (the firmware's trace plus the GGA/RMC it formats) to a pty at
+/run/nord4-gnss/nmea.  GeoClue 2.7's network-nmea source is a *client* of a
+Unix stream socket: it connects to `/etc/geoclue/geoclue.conf`'s
+`nmea-socket` and parses the GGA/RMC lines.  This process is that socket's
+server: it reads the pty continuously (so the pty never fills) and writes
+each complete sentence to every connected GeoClue.
+
+The pty is reopened when nord4-gnss restarts; the socket is removed and bound
+on start, so a stale file after a crash is replaced.  Nothing here prints a
+coordinate: the sentences go only to the socket.
+
+Run: systemd unit nord4-nmea-serve.service (root; the pty is root's).
+Serves: docs/status.md Entry 63 (Phosh device services); F0559's trial.
+"""
+import os
+import socket
+import sys
+import threading
+import time
+
+PTY = "/run/nord4-gnss/nmea"
+SOCK = "/run/gps-share.sock"
+clients = set()
+lock = threading.Lock()
+
+
+def log(msg):
+    print("nord4-nmea-serve: " + msg, flush=True)
+
+
+def drop(client):
+    with lock:
+        clients.discard(client)
+    try:
+        client.close()
+    except OSError:
+        pass
+
+
+def broadcast(line):
+    with lock:
+        targets = list(clients)
+    for client in targets:
+        try:
+            client.sendall(line)
+        except OSError:
+            drop(client)
+
+
+def reader():
+    """Read the pty's slave in raw mode and broadcast complete NMEA lines."""
+    buf = b""
+    fd = None
+    while True:
+        if fd is None:
+            try:
+                fd = os.open(PTY, os.O_RDONLY | os.O_NOCTTY)
+            except OSError:
+                time.sleep(1)
+                continue
+
+        try:
+            data = os.read(fd, 4096)
+        except OSError:
+            os.close(fd)
+            fd = None
+            time.sleep(0.5)
+            continue
+        if not data:
+            time.sleep(0.2)
+            continue
+        buf += data
+        while b"\n" in buf:
+            line, buf = buf.split(b"\n", 1)
+            line += b"\n"
+            if line.startswith(b"$"):
+                broadcast(line)
+
+
+def acceptor():
+    try:
+        os.unlink(SOCK)
+    except FileNotFoundError:
+        pass
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(SOCK)
+    os.chmod(SOCK, 0o666)
+    srv.listen(8)
+    log("NMEA socket %s" % SOCK)
+    while True:
+        conn, _ = srv.accept()
+        with lock:
+            clients.add(conn)
+        log("client connected")
+
+
+def main():
+    threading.Thread(target=reader, daemon=True).start()
+    try:
+        acceptor()
+    except KeyboardInterrupt:
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

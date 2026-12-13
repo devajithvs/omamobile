@@ -208,6 +208,62 @@ grep -qx 'compression-algorithm = zstd' "$tmp/root/etc/systemd/zram-generator.co
 [[ ! -e $tmp/root/usr/lib/firmware ]] || fail "the package ships no firmware"
 pass "the platform units, the read-only firmware staging and the watchdogs are installed and enabled"
 
+# Connectivity: the ADR-0024 password ranges, the ufw policy and the hotspot
+# installed disabled, and the GNSS/NMEA bridge with its daily binaries.
+for s in nord4-ufw.sh nord4-hotspot.sh nord4-gnss.sh; do
+  [[ -x $tmp/root/usr/bin/$s ]] || fail "$s is installed and executable"
+  sh -n "$tmp/root/usr/bin/$s" || fail "$s parses"
+done
+sshf=$tmp/root/etc/ssh/sshd_config.d/20-omamobile-password.conf
+[[ -f $sshf ]] || fail "the ADR-0024 ssh drop-in is installed"
+grep -q '^Match Address ' "$sshf" || fail "the ssh drop-in is a Match block"
+grep -q '172.16.43.0/24' "$sshf" || fail "the test USB range is allowed"
+grep -q '100.64.0.0/10' "$sshf" || fail "the tailnet range is allowed"
+grep -q '192.168.0.0/16' "$sshf" || fail "the LAN range is allowed"
+! grep -q '^PasswordAuthentication yes' "$sshf" \
+  || fail "the password yes is scoped to the Match block"
+for u in nord4-ufw.service nord4-hotspot.service; do
+  [[ -f $tmp/root/usr/lib/systemd/system/$u ]] || fail "$u is installed"
+  [[ ! -e $tmp/root/etc/systemd/system/multi-user.target.wants/$u ]] \
+    || fail "$u is installed disabled"
+done
+grep -q 'nord4-ufw-canary' "$tmp/root/usr/bin/nord4-ufw.sh" \
+  || fail "the ufw policy keeps its transactional canary"
+grep -q 'ufw --force enable' "$tmp/root/usr/bin/nord4-ufw.sh" \
+  || fail "the ufw policy enables the checked rules"
+grep -q 'ConditionPathExists=/etc/nord4/hotspot.conf' \
+  "$tmp/root/usr/lib/systemd/system/nord4-hotspot.service" \
+  || fail "the hotspot refuses without the owner's config"
+[[ ! -e $tmp/root/etc/nord4/hotspot.conf ]] || fail "the hotspot values file is not shipped"
+grep -q '__SSID__' "$tmp/root/etc/hostapd/nord4-hostapd.conf" \
+  || fail "the hostapd template is a placeholder"
+grep -q '__PASSPHRASE__' "$tmp/root/etc/hostapd/nord4-hostapd.conf" \
+  || fail "the hostapd passphrase is a placeholder"
+grep -q '^#SSID=' "$tmp/root/etc/nord4/hotspot.conf.example" \
+  || fail "the hotspot example keeps SSID commented"
+grep -q '__AP_IF__' "$tmp/root/etc/nord4/hotspot.nft" \
+  || fail "the nft template is a placeholder"
+for f in nord4-gnss nord4-nmea-serve; do
+  [[ -x $tmp/root/usr/lib/nord4/$f ]] || fail "$f is installed and executable"
+  cmp -s "lib/nord4/$f" "$tmp/root/usr/lib/nord4/$f" || fail "$f is installed verbatim"
+done
+[[ $(readlink "$tmp/root/usr/lib/nord4/libqmi-glib.so.5") == libqmi-glib.so.5.10.0 ]] \
+  || fail "the patched libqmi is linked"
+grep -q '/usr/lib/nord4' "$tmp/root/usr/bin/nord4-gnss.sh" \
+  || fail "the GNSS script uses the packaged library"
+for u in nord4-gnss.service nord4-nmea-serve.service; do
+  [[ -f $tmp/root/usr/lib/systemd/system/$u ]] || fail "$u is installed"
+  [[ $(readlink "$tmp/root/etc/systemd/system/multi-user.target.wants/$u") \
+     == /usr/lib/systemd/system/$u ]] || fail "$u is wanted by multi-user.target"
+done
+grep -q 'ConditionPathExists=/usr/lib/nord4/nord4-gnss' \
+  "$tmp/root/usr/lib/systemd/system/nord4-gnss.service" \
+  || fail "the GNSS unit skips a missing client"
+grep -q 'Wants=nord4-nmea-serve.service' \
+  "$tmp/root/usr/lib/systemd/system/geoclue.service.d/10-nord4-nmea.conf" \
+  || fail "GeoClue is ordered after the NMEA bridge"
+pass "the ssh password ranges, the disabled ufw/hotspot and the GNSS/NMEA bridge are installed"
+
 # A package that runs at boot needs a hang marker and a safe failure
 # The boot-time units above are hang-safe (CONTRIBUTING.md section 6.3): each
 # logs a refusal and exits 0 when its hardware is absent; this networkd file
@@ -219,8 +275,10 @@ grep -qx 'ConfigureWithoutCarrier=yes' "$tmp/root/usr/lib/systemd/network/20-usb
   || fail "usb0 is configured without carrier"
 grep -qx 'Address=172.16.43.1/24' "$tmp/root/usr/lib/systemd/network/20-usb0.network" \
   || fail "usb0 is the test link's 172.16.43.1/24"
-[[ $(find "$tmp/root/usr/lib/systemd/system" -type f | wc -l) -eq 18 ]] \
-  || fail "the package stages one networkd file and eighteen units"
+[[ $(find "$tmp/root/usr/lib/systemd/system" -maxdepth 1 -type f | wc -l) -eq 22 ]] \
+  || fail "the package stages one networkd file and twenty-two units"
+[[ -f $tmp/root/usr/lib/systemd/system/geoclue.service.d/10-nord4-nmea.conf ]] \
+  || fail "the GeoClue drop-in is installed"
 [[ ! -e $tmp/root/usr/lib/omamobile ]] || fail "the package stages no boot files"
 # The UCM the S2 audio work needs, and the scan-MAC policy the Wi-Fi path needs.
 cmp -s "ucm2/conf.d/sm7675/OnePlus Nord 4.conf" \
@@ -255,9 +313,14 @@ grep -q 'qcom/sm7675/OnePlus Nord 4-tplg.bin' "$s2" || fail "the S2 manifest nam
 grep -q 'qca6750/wpss.mdt' "$s2" || fail "the S2 manifest names the WPSS image"
 [[ ! -e $tmp/root/usr/lib/firmware ]] || fail "the package ships no firmware"
 [[ ! -e $tmp/root/etc/omamobile ]] || fail "the package carries no answers or boot-update config"
-# No identifying data: no SSID, no PSK, no key or password material.
-if grep -rqiE 'ssid|psk=|BEGIN .*PRIVATE KEY|\$6\$|\$y\$' "$tmp/root" 2>/dev/null; then
-  fail "the staged tree carries no SSID/PSK/key material"
+# No identifying data: no real SSID, PSK, key or password material. The hotspot
+# template and example carry only placeholders; the values file is never shipped.
+if grep -rqiE 'psk=|BEGIN .*PRIVATE KEY|\$6\$|\$y\$' "$tmp/root" 2>/dev/null; then
+  fail "the staged tree carries no PSK/key material"
+fi
+[[ ! -e $tmp/root/etc/nord4/hotspot.conf ]] || fail "the hotspot values file is not shipped"
+if grep -qE '^[[:space:]]*SSID=[^_#]' "$tmp/root/etc/nord4/hotspot.conf.example"; then
+  fail "the hotspot example carries no SSID value"
 fi
 pass "the firmware manifests name the S2 set and stage no firmware or secrets"
 

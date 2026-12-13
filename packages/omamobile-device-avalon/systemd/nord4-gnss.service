@@ -1,0 +1,18 @@
+[Unit]
+Description=GNSS session on the modem; NMEA for GeoClue
+Documentation=file:///usr/bin/nord4-gnss.sh
+After=nord4-qmi-proxy.service nord4-rmtfs.service
+Wants=nord4-qmi-proxy.service
+# The MPSS must be in the DTB and the daily's GNSS client must be staged: a
+# missing binary skips the unit instead of restart-looping (F0605).
+ConditionPathExists=/sys/bus/platform/devices/4080000.remoteproc
+ConditionPathExists=/usr/lib/nord4/nord4-gnss
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/nord4-gnss.sh
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,12 @@
+[Unit]
+Description=The firewall policy (inbound deny, ssh, node-exporter on wlan0/tailscale0)
+Documentation=file:///usr/bin/nord4-ufw.sh
+After=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/nord4-ufw.sh
+
+[Install]
+WantedBy=multi-user.target

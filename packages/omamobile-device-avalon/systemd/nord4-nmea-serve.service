@@ -1,0 +1,15 @@
+[Unit]
+Description=GeoClue's NMEA socket for the modem's GNSS (Nord 4)
+Documentation=file:///usr/lib/nord4/nord4-nmea-serve
+After=nord4-gnss.service
+Wants=nord4-gnss.service
+ConditionPathExists=/usr/lib/nord4/nord4-nmea-serve
+
+[Service]
+# The pty is root's; GeoClue (user geoclue) connects to the 0666 socket.
+ExecStart=/usr/lib/nord4/nord4-nmea-serve
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
