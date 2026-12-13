@@ -116,7 +116,7 @@ done
 # soname came too late: the packages before it installed the old build from
 # out/repo, which no longer resolved, and the run stopped before reaching it
 # (hyprgraphics 0.7.0, 2026-11-27, #1124).
-ORDER=(omamobile-keyring mesa hyprland libcamera libfprint neard omacam omamobile-apps omamobile-device-cheetah omamobile-device-felix omamobile-device-lynx omamobile-device-raven omamobile-device-panther omamobile-audio
+ORDER=(omamobile-keyring mesa hyprland libcamera libfprint neard omacam mobile-config-firefox omamobile-apps omamobile-device-cheetah omamobile-device-felix omamobile-device-lynx omamobile-device-raven omamobile-device-panther omamobile-audio
        omamobile-sensors omamobile-gnss omamobile-fingerprint omamobile-mirror omamobile-omarchy omamobile-owl-widgets omamobile-shell
        omamobile-modem omamobile-modem-sit omamobile-mmd omamobile-speaker-tuning omamobile-waydroid
        omamobile-firstboot omamobile-boot-update linux-omamobile)

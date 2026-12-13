@@ -188,6 +188,61 @@ class BrowserSetupTest(unittest.TestCase):
         self.assertEqual(self.path.read_text(), '"unterminated')
         self.assertFalse(self.done.exists())
 
+    def test_firefox_becomes_default_and_takes_the_dock_tile(self):
+        mime = self.config / 'mimeapps.list'
+        mime.write_text(
+            '[Default Applications]\n'
+            'text/html=chromium.desktop\n'
+            'x-scheme-handler/http=chromium.desktop\n'
+            'x-scheme-handler/https=chromium.desktop;firefox.desktop;\n'
+            'x-scheme-handler/mailto=HEY.desktop\n'
+            'image/png=org.gnome.Loupe.desktop;imv.desktop;\n'
+            '\n'
+            '[Removed Associations]\n'
+            'text/html=firefox.desktop;\n')
+        home = self.config / 'omamobile/home.json'
+        home.parent.mkdir()
+        home.write_text(json.dumps({'version': 1, 'pages': [{'items': [
+            {'id': 'a2', 'kind': 'app', 'app': 'chromium', 'x': 0, 'y': 5, 'w': 1, 'h': 1},
+            {'id': 'a3', 'kind': 'app', 'app': 'org.gnome.Nautilus', 'x': 1, 'y': 5, 'w': 1, 'h': 1}]}]}))
+        with patch.object(M, 'firefox_present', return_value=True):
+            M.default_browser(self.config, self.done)
+        self.assertEqual(
+            mime.read_text(),
+            '[Default Applications]\n'
+            'text/html=firefox.desktop;chromium.desktop;\n'
+            'x-scheme-handler/http=firefox.desktop;chromium.desktop;\n'
+            'x-scheme-handler/https=firefox.desktop;chromium.desktop;\n'
+            'x-scheme-handler/mailto=HEY.desktop\n'
+            'image/png=org.gnome.Loupe.desktop;imv.desktop;\n'
+            '\n'
+            '[Removed Associations]\n'
+            'text/html=firefox.desktop;\n')
+        layout = json.loads(home.read_text())
+        self.assertEqual([item.get('app') for item in layout['pages'][0]['items']],
+                         ['firefox', 'org.gnome.Nautilus'])
+        self.assertTrue((self.done / 'omamobile-browser-firefox').exists())
+
+    def test_firefox_default_is_one_time_and_keeps_a_later_choice(self):
+        mime = self.config / 'mimeapps.list'
+        mime.write_text('[Default Applications]\ntext/html=chromium.desktop\n')
+        with patch.object(M, 'firefox_present', return_value=True):
+            M.default_browser(self.config, self.done)
+        self.assertEqual(mime.read_text(),
+                         '[Default Applications]\ntext/html=firefox.desktop;chromium.desktop;\n')
+        mime.write_text('[Default Applications]\ntext/html=chromium.desktop\n')
+        with patch.object(M, 'firefox_present', return_value=True):
+            M.default_browser(self.config, self.done)
+        self.assertEqual(mime.read_text(), '[Default Applications]\ntext/html=chromium.desktop\n')
+
+    def test_without_firefox_every_choice_stays(self):
+        mime = self.config / 'mimeapps.list'
+        mime.write_text('[Default Applications]\ntext/html=chromium.desktop\n')
+        with patch.object(M, 'firefox_present', return_value=False):
+            M.default_browser(self.config, self.done)
+        self.assertEqual(mime.read_text(), '[Default Applications]\ntext/html=chromium.desktop\n')
+        self.assertFalse((self.done / 'omamobile-browser-firefox').exists())
+
     def test_later_logins_start_no_process(self):
         self.mark('browser-fit-chromium', 'browser-fit-grok-bot')
         with patch.dict(os.environ, {'HOME': str(self.root), 'XDG_STATE_HOME': str(self.root / 'other-state'), 'XDG_CONFIG_HOME': str(self.root / 'other-config')}), patch.object(M.subprocess, 'run') as run:

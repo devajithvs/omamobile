@@ -190,8 +190,12 @@ function portPlacements(raw) {
 }
 
 // What a fresh home gets, before the user changes anything: a clock and the
-// first of these apps that are installed along the bottom row.
-var DEFAULT_APPS = ["chromium", "Alacritty", "org.gnome.Nautilus", "omarchy-menu", "org.omarchy.settings",
+// first of these apps that are installed along the bottom row. The browser is
+// Firefox, with mobile-config-firefox's phone layout (omamobile-apps depends
+// on it); Chromium stays installed in the drawer and is the fallback in every
+// mime list. A home made before this keeps its Chromium tile until
+// omamobile-browser-setup's one-time migration swaps it (bin/omamobile-browser-setup).
+var DEFAULT_APPS = ["firefox", "Alacritty", "org.gnome.Nautilus", "omarchy-menu", "org.omarchy.settings",
                     "foot", "org.gnome.Calculator", "omawrite", "nvim", "localsend"]
 
 function clampInt(value, lo, hi, fallback) {

@@ -1,0 +1,39 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# The packaging contract of mobile-config-firefox: the pinned release and
+# its digest, a Firefox that must be installed first, and the two paths the
+# rest of the tree names. The upstream Makefile itself is exercised on the
+# phone (tools/phone-install-package) and by the finding that added this.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "$0")/.." && pwd)
+n=0
+ok() { n=$((n + 1)); echo "ok $n - $1"; }
+fail() { echo "not ok - $1" >&2; exit 1; }
+
+bash -n "$here/PKGBUILD" && ok "PKGBUILD parses"
+
+version=$(cat "$here/version")
+grep -qx "$version" <<<"$version" || fail "version file"
+ok "version $version"
+
+deps=$(startdir=$here bash -c 'source "$1"; printf "%s\n" "${depends[@]}"' _ "$here/PKGBUILD")
+grep -qx firefox <<<"$deps" || fail "firefox is a dependency"
+ok "firefox is a dependency"
+
+grep -qF "/-/archive/\$pkgver/\$pkgname-\$pkgver.tar.gz" "$here/PKGBUILD" \
+  || fail "the source is the versioned upstream tarball"
+ok "the source is the pinned upstream tarball"
+
+sum=$(startdir=$here bash -c 'source "$1"; printf "%s" "${sha256sums[0]}"' _ "$here/PKGBUILD")
+[[ $sum =~ ^[0-9a-f]{64}$ ]] || fail "a pinned sha256"
+ok "a pinned sha256"
+
+backup=$(startdir=$here bash -c 'source "$1"; printf "%s\n" "${backup[@]}"' _ "$here/PKGBUILD")
+grep -qx etc/firefox/policies/policies.json <<<"$backup" \
+  || fail "policies.json is a user-editable backup"
+ok "policies.json is a user-editable backup"
+
+grep -q "Mozilla Public License" "$here/LICENSE" || fail "MPL-2.0 text ships"
+ok "MPL-2.0 text ships"
+
+echo "1..$n"

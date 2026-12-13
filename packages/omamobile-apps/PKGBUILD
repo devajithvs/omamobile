@@ -24,12 +24,15 @@ depends=(
   omamessages  # "Messages": SMS conversations (T7); both pull in omatel-agent and work without a modem
   loupe        # "Image Viewer": touch zoom and swipe; the default for images (mimeapps.list)
   omamobile-settings  # "Settings": About and Display so far. As a dependency here it reaches phones at their next update, not only new images
+  firefox             # the default browser: the one Firefox UI phone-config CSS exists for (mobile-config-firefox below)
+  mobile-config-firefox  # postmarketOS's phone layout and prefs for that Firefox; /etc/xdg/mimeapps.list makes it the default
+  gnome-calls  # "Calls": a ModemManager client, proven against omatel-agent's org.freedesktop.ModemManager1 (docs/TELEPHONY-APPS-PLAN.md T0/T1)
+  chatty       # "Chatty": SMS, the same ModemManager client set
+  callaudiod   # the call audio profile daemon GNOME Calls asks for (audio itself is F0725, still open)
 )
 optdepends=(
   'snapshot: a second camera app (GNOME Snapshot, shown as "Snapshot"), with video, until omacam records video'
   'omamobile-mmd: calls, SMS and mobile data on the Pixel 7 Pro (the modem comes in a later release; MODEM-PLAN M4)'
-  'gnome-calls: another calls app, for the same ModemManager API as Phone'
-  'chatty: another SMS app, for the same ModemManager API as Messages'
 )
 backup=(etc/xdg/mimeapps.list)
 install=omamobile-apps.install

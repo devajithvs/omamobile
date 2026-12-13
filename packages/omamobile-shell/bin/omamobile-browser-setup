@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 
 
@@ -160,10 +161,84 @@ def configure(path, factor, done, program):
         marker.touch()
 
 
+BROWSER_TYPES = ("text/html", "x-scheme-handler/http", "x-scheme-handler/https",
+                 "x-scheme-handler/about", "x-scheme-handler/unknown")
+
+
+def firefox_present():
+    return shutil.which("firefox") is not None
+
+
+def rebase_mimeapps(text):
+    """Make Firefox the default where Chromium was, keeping Chromium behind it.
+
+    Only a line whose first entry is Chromium is rewritten: anything else is a
+    choice someone made (or another handler) and stays. Returns the text and
+    how many lines changed.
+    """
+    lines, section, changed = [], False, 0
+    for line in text.splitlines(keepends=True):
+        value, newline = line.rstrip("\n"), ("\n" if line.endswith("\n") else "")
+        if value.startswith("["):
+            section = value.strip().lower() == "[default applications]"
+        elif section and "=" in value:
+            key, _, rest = value.partition("=")
+            types = [entry.strip() for entry in rest.split(";") if entry.strip()]
+            if key.strip() in BROWSER_TYPES and types[:1] == ["chromium.desktop"]:
+                types = ["firefox.desktop"] + [entry for entry in types if entry != "firefox.desktop"]
+                value = key.strip() + "=" + ";".join(types) + ";"
+                changed += 1
+        lines.append(value + newline)
+    return "".join(lines), changed
+
+
+def rebase_home(path):
+    """Swap a Chromium app tile on the home screen for Firefox, in place."""
+    data = json.loads(path.read_text())
+    changed = 0
+    for page in data.get("pages", []):
+        if not isinstance(page, dict):
+            continue
+        for item in page.get("items", []):
+            if isinstance(item, dict) and item.get("kind") == "app" and item.get("app") == "chromium":
+                item["app"] = "firefox"
+                changed += 1
+    if changed:
+        path.write_text(json.dumps(data, indent=2) + "\n")
+    return changed
+
+
+def default_browser(config, done):
+    # One-time at a login: while Chromium was the only browser it was the
+    # default (its `Make default` wrote ~/.config/mimeapps.list) and held the
+    # dock's first tile. Firefox arrives with omamobile-apps; make it the
+    # default for web pages and links and give it that tile, once. The marker
+    # means a later choice of Chromium is the user's and is never overwritten.
+    marker = done / "omamobile-browser-firefox"
+    if marker.exists() or not firefox_present():
+        return
+    try:
+        mime = config / "mimeapps.list"
+        if mime.exists():
+            before = mime.read_text()
+            after, _ = rebase_mimeapps(before)
+            if after != before:
+                mime.write_text(after)
+        home = config / "omamobile/home.json"
+        if home.exists():
+            rebase_home(home)
+    except (OSError, ValueError) as error:
+        print(f"omamobile-browser-setup: default browser: {error}", file=__import__("sys").stderr)
+        return  # Try again at the next login; the marker is what says it is done.
+    done.mkdir(parents=True, exist_ok=True)
+    marker.touch()
+
+
 def main():
     config = Path.home() / ".config"
     done = Path.home() / ".local/state/omarchy/done"
     programs = (("chromium", "chromium-flags.conf"), ("grok-bot", "grok-bot-flags.conf"))
+    default_browser(config, done)
     if all((done / ("omamobile-browser-fit-" + program)).exists() for program, _ in programs):
         return  # No geometry or browser process at subsequent logins.
     width = geometry(config)

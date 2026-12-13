@@ -5,6 +5,9 @@ A meta package: the apps a phone needs that desktop Omarchy doesn't ship.
 
 | App | Package | Status |
 | --- | --- | --- |
+| Browser | `firefox` + `mobile-config-firefox` | default: Firefox with postmarketOS's mobile configuration (phone layout, 620 px URL bar, touch and pinch prefs). Chromium stays installed and is the fallback in `/etc/xdg/mimeapps.list`; a user's own default still wins |
+| Calls | `gnome-calls` + `callaudiod` | default: GNOME Calls, an ordinary ModemManager client on top of `omatel-agent` (TELEPHONY-APPS-PLAN T0/T1). Call **audio** is still open (F0725), not claimed here |
+| SMS | `chatty` | default: Chatty, the same ModemManager API; Phone and Messages remain Omamobile's own apps |
 | Maps and location | `gnome-maps`, `geoclue` | default: the GPS reaches GeoClue through `omamobile-gnss` |
 | NFC tags | `neard` | default: tapping a tag with a web link opens it (`omamobile-nfc-open` in `omamobile-shell`) |
 | Camera | `omacam` | default: "Camera", Omamobile's own camera app, on libcamera directly: all four cameras, one zoom control across the lenses, full-resolution photos ([CAMERA-APP-PLAN](../../docs/CAMERA-APP-PLAN.md), `packages/omacam`) |
@@ -14,7 +17,6 @@ A meta package: the apps a phone needs that desktop Omarchy doesn't ship.
 | Phone and Contacts | `omaphone` (pulls in `omatel-agent`) | default since 0.2.1: "Phone" (dialpad, call log, favorites, the in-call screen) and "Contacts" ([TELEPHONY-APPS-PLAN](../../docs/TELEPHONY-APPS-PLAN.md) T6, `packages/omaphone`). Without a modem it keeps contacts and the call log; a call is refused with "No modem is available" |
 | Messages | `omamessages` (pulls in `omatel-agent`) | default since 0.2.1: SMS conversations (T7, `packages/omamessages`). Without a modem it keeps conversations and drafts; a sent message is marked "Not sent", with retry |
 | The modem | `omamobile-mmd` (with `omamobile-modem-sit`) | optional, and only for the Pixel 7 Pro: calls, SMS and data come with the modem in a later release (MODEM-PLAN M4). When it ships it goes in the device's image (`ROOTFS_PACKAGES`), never in this package's `depends` |
-| Other phone apps | `gnome-calls`, `chatty` | optional: clients of the same ModemManager API |
 
 An app moves from `optdepends` to `depends` when the hardware behind it
 works on the reference device, or when it is useful without that hardware

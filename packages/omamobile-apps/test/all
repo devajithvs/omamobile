@@ -54,5 +54,20 @@ for type in png jpeg gif webp bmp tiff; do
   grep -qx "image/$type=org.gnome.Loupe.desktop;imv.desktop;" "$m" || fail "image/$type opens in Loupe, then imv"
 done
 ok "images open in Loupe, with imv behind it"
+# Firefox is the phone's browser (mobile-config-firefox gives it the phone
+# layout); Chromium stays installed and follows in every list.
+for type in text/html x-scheme-handler/http x-scheme-handler/https x-scheme-handler/about; do
+  grep -qx "$type=firefox.desktop;chromium.desktop;" "$m" || fail "$type opens in Firefox, then Chromium"
+done
+ok "web links and pages open in Firefox, with Chromium behind it"
+grep -qx firefox <<<"$deps" && grep -qx mobile-config-firefox <<<"$deps" \
+  || fail "Firefox and its mobile config are dependencies"
+ok "Firefox and its mobile config are dependencies"
+for app in gnome-calls chatty callaudiod; do
+  grep -qx "$app" <<<"$deps" || fail "$app is a dependency"
+done
+ok "Calls, Chatty and callaudiod are dependencies"
+! grep -qE "^  '(gnome-calls|chatty):" "$here/PKGBUILD" || fail "no duplicate Calls or Chatty in optdepends"
+ok "no duplicate Calls or Chatty in optdepends"
 grep -q 'install -Dm644 mimeapps.list "$pkgdir/etc/xdg/mimeapps.list"' "$here/PKGBUILD" || fail "the defaults go to /etc/xdg"
 ok "the defaults are installed to /etc/xdg/mimeapps.list"

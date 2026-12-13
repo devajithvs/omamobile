@@ -48,10 +48,11 @@ test("a drag point maps to a cell on the grid", () => {
 
 // ---------------------------------------------------------------- persistence
 
-test("the default layout uses only installed apps", () => {
-  const l = M.defaultLayout(["foot.desktop", "chromium", "something-else"], grid)
+test("the default layout uses only installed apps, Firefox before the rest", () => {
+  const l = M.defaultLayout(["foot.desktop", "chromium", "firefox", "something-else"], grid)
   const apps = l.pages[0].items.filter((i) => i.kind === "app").map((i) => i.app)
-  assert.deepStrictEqual(apps, ["chromium", "foot"])
+  assert.deepStrictEqual(apps, ["firefox", "foot"])
+  assert.ok(!M.DEFAULT_APPS.includes("chromium"), "Chromium is not a dock default")
   assert.strictEqual(l.pages.length, 2)
   assert.deepStrictEqual(M.parse(M.serialize(l)), l)
 })
