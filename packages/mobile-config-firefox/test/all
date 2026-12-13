@@ -29,9 +29,14 @@ sum=$(startdir=$here bash -c 'source "$1"; printf "%s" "${sha256sums[0]}"' _ "$h
 ok "a pinned sha256"
 
 backup=$(startdir=$here bash -c 'source "$1"; printf "%s\n" "${backup[@]}"' _ "$here/PKGBUILD")
-grep -qx etc/firefox/policies/policies.json <<<"$backup" \
+grep -qx usr/lib/firefox/distribution/policies.json <<<"$backup" \
   || fail "policies.json is a user-editable backup"
 ok "policies.json is a user-editable backup"
+
+# 5.x installs by the upstream Makefile alone (no build step) and puts the
+# CSS modules where the autoconfig looks for them.
+grep -q 'make DESTDIR="\$pkgdir" install' "$here/PKGBUILD" || fail "the upstream Makefile installs the package"
+ok "the upstream Makefile installs the package"
 
 grep -q "Mozilla Public License" "$here/LICENSE" || fail "MPL-2.0 text ships"
 ok "MPL-2.0 text ships"

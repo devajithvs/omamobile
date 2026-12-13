@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: MIT
+// Omamobile: the phone account has no password, so a Wi-Fi/network change
+// from the UI asked for one that does not exist (owner 2026-12-13). The
+// active local session may manage NetworkManager without a prompt; a remote
+// session still cannot. Generic on purpose: no account name is built in.
+polkit.addRule(function(action, subject) {
+    if (action.id.indexOf("org.freedesktop.NetworkManager.") === 0 && subject.local && subject.active)
+        return polkit.Result.YES;
+});

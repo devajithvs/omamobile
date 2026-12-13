@@ -39,6 +39,8 @@ install -Dm644 systemd/nord4-charge-full.service \
   "$destination/usr/lib/systemd/system/nord4-charge-full.service"
 install -Dm644 polkit/50-omamobile-charge-full.rules \
   "$destination/usr/share/polkit-1/rules.d/50-omamobile-charge-full.rules"
+install -Dm644 polkit/48-omamobile-networkmanager-session.rules \
+  "$destination/usr/share/polkit-1/rules.d/48-omamobile-networkmanager-session.rules"
 install -Dm644 applications/nord4-charge-full.desktop \
   "$destination/usr/share/applications/nord4-charge-full.desktop"
 # Platform services the daily runs: the firmware staging, the two DSPs, the

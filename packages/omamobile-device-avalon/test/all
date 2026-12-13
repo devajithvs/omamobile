@@ -121,6 +121,15 @@ grep -qx 'ExecStart=/usr/bin/nord4-charge-full' \
 grep -q '"nord4-charge-full.service"' \
   "$tmp/root/usr/share/polkit-1/rules.d/50-omamobile-charge-full.rules" \
   || fail "polkit grants the one-shot unit"
+# The phone has no account password: the active local session manages
+# NetworkManager without a prompt, and no account name is built in.
+nm=$tmp/root/usr/share/polkit-1/rules.d/48-omamobile-networkmanager-session.rules
+[[ -f $nm ]] || fail "the NetworkManager session rule is installed"
+grep -q 'org.freedesktop.NetworkManager\.' "$nm" \
+  || fail "the rule covers NetworkManager"
+grep -q 'subject.local && subject.active' "$nm" \
+  || fail "the rule is limited to the active local session"
+! grep -qE 'unix-user:|dvalapar' "$nm" || fail "the rule names no account"
 dl=$tmp/root/usr/share/applications/nord4-charge-full.desktop
 [[ -f $dl ]] || fail "the launcher entry is installed"
 grep -qx 'Type=Application' "$dl" || fail "the launcher entry is an application"

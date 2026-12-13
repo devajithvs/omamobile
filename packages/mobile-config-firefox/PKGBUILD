@@ -1,29 +1,33 @@
 # SPDX-License-Identifier: MIT
 # Maintainer: Omamobile contributors <maintainers@omamobile.invalid>
 #
-# postmarketOS's mobile-config-firefox, packaged for Omamobile: the phone
-# layout and pref set a desktop Firefox lacks (titlebar out of the way, a
-# compact URL bar, touch events and android-style pinch zoom, a new tab that
-# is blank and fast, Firefox's own chrome CSS adapted to a 620 px screen).
-# Firefox stays whichever release Arch ships; this package only adds files
-# under /usr/lib/firefox (defaults/pref + the autoconfig script) and
-# /etc/mobile-config-firefox (the CSS fragments the autoconfig copies into
-# the profile at each start).
+# mobile-config-firefox, packaged for Omamobile: the phone layout and pref
+# set a desktop Firefox lacks (titlebar out of the way, a compact URL bar,
+# touch events and android-style pinch zoom, a new tab that is blank and
+# fast, Firefox's own chrome CSS adapted to a 620 px screen). Firefox stays
+# whichever release Arch ships; this package only adds files under
+# /usr/lib/firefox (defaults/pref, the autoconfig script and
+# distribution/policies.json) and /usr/lib/mobile-config-firefox (the CSS
+# modules and chrome.manifest its autoconfig loads into each profile).
+#
+# 5.x is the generation that works on current Firefox: the 4.x autoconfig
+# still calls Cu.import, removed in Firefox 128+, so 4.3.2 showed "Failed to
+# read the configuration file" on the 162.0 this phone runs. Do not pin back.
 #
 # Because the source is a pinned upstream release tarball and the install is
 # the upstream Makefile, an update is: bump `version`, update the digest.
-# Upstream: https://gitlab.com/postmarketOS/mobile-config-firefox
+# Upstream: https://gitlab.nura.eco/postmarketOS/mobile-config-firefox
 pkgname=mobile-config-firefox
 pkgver=$(cat "${startdir:-.}/version")
 pkgrel=1
 pkgdesc="Mobile and privacy friendly Firefox configuration (postmarketOS)"
 arch=(any)
-url="https://gitlab.com/postmarketOS/mobile-config-firefox"
+url="https://gitlab.nura.eco/postmarketOS/mobile-config-firefox"
 license=(MPL-2.0)
 depends=(firefox)
-backup=(etc/firefox/policies/policies.json)
-source=("$pkgname-$pkgver.tar.gz::https://gitlab.com/postmarketOS/mobile-config-firefox/-/archive/$pkgver/$pkgname-$pkgver.tar.gz")
-sha256sums=('14263d4c154ccca37fc314d53977cf681aa286a1f72275218c9732e651cbc3e1')
+backup=(usr/lib/firefox/distribution/policies.json)
+source=("$pkgname-$pkgver.tar.gz::https://gitlab.nura.eco/postmarketOS/mobile-config-firefox/-/archive/$pkgver/$pkgname-$pkgver.tar.gz")
+sha256sums=('3b69740272619d74c7bdada4ffe6284c40c7535821023afc178f56d55b8dd9ec')
 
 check() {
   "$startdir/test/all"
@@ -31,7 +35,6 @@ check() {
 
 package() {
   cd "$pkgname-$pkgver"
-  make
   make DESTDIR="$pkgdir" install
   install -Dm644 "$startdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
