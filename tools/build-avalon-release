@@ -97,6 +97,13 @@ K=$WORK/kernel
 say "exporting HEAD to $SRC"
 mkdir -p "$SRC"
 git -C "$ROOT" archive --format=tar HEAD | tar -C "$SRC" -xf -
+# The build tools record the tree commit and make-bundle passes it to
+# bundle-manifest; an exported tree has no .git, so give the scratch one.
+if [[ ! -d $SRC/.git ]]; then
+  git -C "$SRC" init -q
+  git -C "$SRC" -c user.name=release -c user.email=release@invalid \
+    commit -q --allow-empty -m "release assets build"
+fi
 mkdir -p "$SRC/out/avalon/repo" "$SRC/keys/avalon" "$K/images"
 say "staging the repository, the key and the kernel build"
 tar --zstd -xf "$ASSETS/omamobile-repo-aarch64.tar.zst" -C "$SRC/out/avalon/repo"
