@@ -24,9 +24,11 @@ grep -qx 'PACKAGE=omamobile-device-avalon' "$tmp/root/usr/share/omamobile/device
   || fail "PACKAGE names this package"
 grep -qx 'BOOT_METHOD=android-v2' "$tmp/root/usr/share/omamobile/device.conf" \
   || fail "BOOT_METHOD is android-v2"
-grep -qx 'ROOTFS_PACKAGES="omamobile-audio omamobile-sensor-ssc"' \
+grep -qx 'ROOTFS_PACKAGES="omamobile-audio omamobile-sensor-ssc qrtr"' \
   "$tmp/root/usr/share/omamobile/device.conf" \
-  || fail "the image's package list is the S2/carry set"
+  || fail "the image's package list is the S2/carry set plus qrtr"
+grep -qx 'OWNER_LAYER=owner-layer.tsv' "$tmp/root/usr/share/omamobile/device.conf" \
+  || fail "the descriptor names the owner-layer manifest"
 pass "the descriptor is installed verbatim and names this device, package and boot method"
 
 # The boot-time changes the port needs are carried by the package: the
@@ -338,6 +340,20 @@ for f in qcom/gen71100_sqe.fw qcom/gen71100_gmu.bin qcom/lamma/gen71100_zap.mbn;
   grep -q "$f" "$fw" || fail "the GPU manifest names $f"
 done
 [[ ! -e $tmp/root/usr/lib/firmware ]] || fail "the package ships no firmware"
+owner=$tmp/root/usr/share/omamobile/device-avalon/owner-layer.tsv
+[[ -f $owner ]] || fail "the owner-layer manifest is installed"
+[[ $(grep -vc '^#' "$owner") -eq 8 ]] || fail "the owner-layer manifest lists exactly eight entries"
+for f in qcom/gen71100_sqe.fw qcom/gen71100_gmu.bin qcom/lamma/gen71100_zap.mbn \
+         ath11k/WCN6750/hw1.0/board-2.bin tfa98xx.cnt \
+         "qcom/sm7675/OnePlus Nord 4-tplg.bin" usr/local/sbin/rmtfs-nvbk \
+         usr/local/sbin/tqftpserv; do
+  grep -q "/$f" "$owner" || fail "the owner-layer manifest names $f"
+done
+[[ -f $tmp/root/usr/lib/nord4/nord4-modem-provision.sh ]] || fail "the provisioning script is installed"
+bash -n "$tmp/root/usr/lib/nord4/nord4-modem-provision.sh" || fail "the provisioning script parses"
+grep -qx 'ExecStart=/usr/lib/nord4/nord4-modem-provision.sh' \
+  "$tmp/root/usr/lib/systemd/system/nord4-modem-provision.service" \
+  || fail "the provisioning unit runs the installed script"
 s2=$tmp/root/usr/share/omamobile/device-avalon/s2-firmware.tsv
 [[ -f $s2 ]] || fail "the S2 firmware manifest is installed"
 [[ $(grep -vc '^#' "$s2") -eq 112 ]] || fail "the S2 manifest lists the 112 staged files"

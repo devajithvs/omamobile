@@ -130,7 +130,7 @@ if ((unsigned == 0)); then
 fi
 conf=device/$DEVICE/device.conf
 [[ -f $conf ]] || die "no $conf"
-provision_tools="phone-provision nv-backup phone-ssh phone-ssh-proxy extract-vendor-firmware extract-vendor-chroot extract-fingerprint-vendor extract-camera-data install-guided phone-smoke factory-index camera-requirements.txt lib/out-dir.sh"
+provision_tools="phone-provision nv-backup phone-ssh phone-ssh-proxy extract-vendor-firmware extract-vendor-chroot extract-fingerprint-vendor extract-camera-data install-guided phone-smoke factory-index camera-requirements.txt owner-layer lib/out-dir.sh"
 for f in $provision_tools; do [[ -f tools/$f ]] || die "no tools/$f"; done
 [[ -f docs/INSTALL.md ]] || die "no docs/INSTALL.md"
 [[ -f tools/lib/bundle-tar.sh ]] || die "no tools/lib/bundle-tar.sh"
@@ -203,6 +203,15 @@ mkdir -p "$dir/images"
 say "Assembling $bundles/$name"
 install -m755 tools/install-phone "$dir/install"
 install -m644 "$conf" "$dir/device.conf"
+# The owner's flash-time layer: the manifest (names, sizes, modes and
+# SHA-256) travels with the bundle; the blobs never do (F0764 section 3).
+owner_layer=$(sed -n 's/^OWNER_LAYER=//p' "$conf")
+if [[ -n $owner_layer ]]; then
+  device_package=$(sed -n 's/^PACKAGE=//p' "$conf")
+  [[ -f packages/$device_package/$owner_layer ]] ||
+    die "the descriptor names $owner_layer, but packages/$device_package/ has no such manifest"
+  install -m644 "packages/$device_package/$owner_layer" "$dir/$owner_layer"
+fi
 install -m644 packages/omamobile-keyring/omamobile.gpg "$dir/omamobile.gpg"
 install -m644 docs/INSTALL.md "$dir/INSTALL.md"
 # phone-provision runs from the directory above its own (cd "$(dirname)/.."),

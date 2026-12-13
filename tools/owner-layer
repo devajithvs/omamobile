@@ -1,0 +1,135 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Apply the owner's flash-time layer to a local copy of an Omamobile root
+# image, offline (debugfs; no loop mount, no root, no phone). The layer is
+# what no readable phone partition holds: the Adreno gen71100 files, the
+# WCN6750 board file, the TFA98xx container, the audio topology, and the
+# daily's rmtfs-nvbk/tqftpserv. The device's owner-layer.tsv holds names,
+# sizes, modes and SHA-256 only; the blobs come from the owner's own tree
+# (the daily's /lib/firmware and /usr/local/sbin), never from git or the
+# bundle (F0764 section 3; docs/plans/omamobile-s4-install.md).
+#
+#   tools/owner-layer --manifest FILE --source DIR --check
+#   tools/owner-layer --manifest FILE --source DIR --image IMG [--dry-run]
+#     --manifest  one entry per line: sha256<TAB>size<TAB>mode<TAB>/path
+#                 comments start with #; the source file is DIR/path
+#     --check     verify every file, write nothing
+#     --dry-run   print what would be written
+#     (neither)   write into IMG, after every entry verifies; the image must
+#                 be an ext4 with the omamobile-root label; e2fsck -fn must
+#                 pass after the writes
+set -euo pipefail
+export PATH=$PATH:/usr/sbin:/sbin
+
+manifest= source= image= dry=0 check=0
+while (($#)); do
+  case $1 in
+    --manifest) manifest=${2:?--manifest needs a file}; shift ;;
+    --source) source=${2:?--source needs a directory}; shift ;;
+    --image) image=${2:?--image needs a file}; shift ;;
+    --check) check=1 ;;
+    --apply) ;;
+    --dry-run) dry=1 ;;
+    -h|--help) awk 'NR > 2 && !/^#/ { exit } NR > 2 { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; exit 0 ;;
+    *) echo "unknown argument $1 (see --help)" >&2; exit 2 ;;
+  esac
+  shift
+done
+die() { printf 'owner-layer: %s\n' "$*" >&2; exit 1; }
+[[ -f $manifest ]] || die "no manifest $manifest"
+[[ -d $source ]] || die "no source tree $source"
+[[ -n $image || $check == 1 || $dry == 1 ]] || die "give --image IMG, --check or --dry-run"
+((check == 0 && dry == 0)) || [[ -z $image ]] || die "--check/--dry-run take no --image"
+if [[ -n $image ]]; then
+  [[ -f $image ]] || die "no image $image"
+  [[ $(dumpe2fs -h "$image" 2>/dev/null | sed -n 's/^Filesystem volume name: *//p') == omamobile-root ]] ||
+    die "$image is not an Omamobile root image (label omamobile-root)"
+fi
+
+dq() { printf '"%s"' "${1//\"/\"\"}"; }
+# A name with a newline or tab cannot be in the manifest safely.
+badname() { [[ $1 != *$'\n'* && $1 != *$'\t'* ]]; }
+
+# --- Verify every entry before writing anything ------------------------------
+total=0 verified=0
+entries=()
+dirs_to_make=()
+while IFS=$'\t' read -r sum size mode path || [[ -n ${sum:-} ]]; do
+  [[ -z ${sum:-} || $sum == \#* ]] && continue
+  [[ $sum =~ ^[0-9a-f]{64}$ ]] || die "not a SHA-256: $sum"
+  [[ $size =~ ^[0-9]+$ ]] || die "not a size: $size"
+  [[ $mode =~ ^0[0-7]{3}$ ]] || die "not a mode: $mode"
+  [[ $path == /* && $path != *..* ]] || die "not an absolute path inside the root: $path"
+  badname "$path" || die "bad character in a path"
+  src=$source$path
+  total=$((total + 1))
+  [[ -f $src ]] || die "missing from the owner's tree: $path ($src)"
+  got_size=$(stat -c %s "$src") || die "cannot stat $src"
+  [[ $got_size == "$size" ]] || die "$path is $got_size B, the manifest says $size"
+  got_sum=$(sha256sum < "$src" | cut -d' ' -f1)
+  [[ $got_sum == "$sum" ]] || die "$path does not match its SHA-256"
+  printf 'ok %s %s %s\n' "$sum" "$mode" "$path"
+  verified=$((verified + 1))
+  entries+=("$sum"$'\t'"$size"$'\t'"$mode"$'\t'"$path")
+done < "$manifest"
+((total > 0)) || die "$manifest lists no files"
+((verified == total)) || die "$verified of $total verified"
+[[ $check == 0 ]] || { printf 'verified %d/%d; nothing written\n' "$verified" "$total"; exit 0; }
+
+if ((dry == 1)); then
+  for e in "${entries[@]}"; do
+    IFS=$'\t' read -r _ _ mode path <<<"$e"
+    printf 'would write %s (%s root:root)\n' "$path" "$mode"
+  done
+  printf 'dry run: %d files verified, nothing written\n' "$verified"
+  exit 0
+fi
+
+# --- Write, then read every file back ---------------------------------------
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+cmds=$tmp/cmds
+: > "$cmds"
+for e in "${entries[@]}"; do
+  IFS=$'\t' read -r _ _ mode path <<<"$e"
+  # OD() above: make every missing ancestor, shallow first
+  dir=${path%/*}
+  [[ -n $dir && $dir != / ]] && dirs_to_make+=("$dir")
+done
+# de-duplicate and sort parents by depth (parents before children)
+mapfile -t dirs_to_make < <(printf '%s\n' "${dirs_to_make[@]}" | sed '/^$/d' | awk -F/ '{print NF"\t"$0}' | sort -n -k1,1 -k2 | cut -f2-)
+declare -A made=()
+for dir in "${dirs_to_make[@]}"; do
+  p=""
+  for part in $(printf '%s' "$dir" | tr '/' ' '); do
+    p="$p/$part"
+    [[ -n ${made[$p]:-} ]] && continue
+    if ! printf 'stat %s\n' "$(dq "$p")" | debugfs -f - "$image" 2>/dev/null | grep -q '^Inode:'; then
+      printf 'mkdir %s\n' "$(dq "$p")" >> "$cmds"
+    fi
+    made[$p]=1
+  done
+done
+for e in "${entries[@]}"; do
+  IFS=$'\t' read -r _ _ mode path <<<"$e"
+  printf 'rm %s\n' "$(dq "$path")" >> "$cmds"
+  printf 'write %s %s\n' "$(dq "$source$path")" "$(dq "$path")" >> "$cmds"
+  printf 'sif %s mode 0100%s\n' "$(dq "$path")" "${mode#0}" >> "$cmds"
+  printf 'sif %s uid 0\n' "$(dq "$path")" >> "$cmds"
+  printf 'sif %s gid 0\n' "$(dq "$path")" >> "$cmds"
+done
+debugfs -w -f "$cmds" "$image" >/dev/null 2>&1 ||
+  die "debugfs could not write the layer into $image"
+
+# Read back: same bytes, mode, uid and gid.
+for e in "${entries[@]}"; do
+  IFS=$'\t' read -r sum size mode path <<<"$e"
+  printf 'dump %s %s\n' "$(dq "$path")" "$(dq "$tmp/out")" > "$tmp/one"
+  debugfs -f "$tmp/one" "$image" >/dev/null 2>&1 || die "cannot read back $path"
+  [[ $(sha256sum < "$tmp/out" | cut -d' ' -f1) == "$sum" ]] || die "$path did not read back"
+  [[ $(stat -c %s "$tmp/out") == "$size" ]] || die "$path read back at the wrong size"
+  st=$(printf 'stat %s\n' "$(dq "$path")" | debugfs -f - "$image" 2>/dev/null)
+  grep -q "Mode:  $mode" <<<"$st" || die "$path is not mode $mode"
+  grep -q 'User:     0   Group:     0' <<<"$st" || die "$path is not root:root"
+done
+e2fsck -fn "$image" >/dev/null 2>&1 || die "$image is not clean after the layer"
+printf 'wrote %d files; read back, and the file system checks clean\n' "$verified"

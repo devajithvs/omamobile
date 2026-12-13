@@ -20,6 +20,10 @@ less
 # Mali-G710 CSF firmware for panthor (arm/mali/arch10.8), GPU-PLAN
 linux-firmware-other
 wireless-regdb
+# Tailscale stays in the default image (ADR-0023 point 1): the package is
+# installed and tailscaled enabled, with no state, key or auth key. The owner
+# runs "tailscale up" on the phone after first boot (point 2).
+tailscale
 # Arch Linux ARM's package signing keys (base pulls only Arch's)
 archlinuxarm-keyring
 # Omarchy itself, from [omarchy] (Omarchy's stable channel)

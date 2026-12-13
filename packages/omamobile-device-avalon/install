@@ -129,5 +129,9 @@ install -Dm644 firmware/gpu-firmware.tsv \
   "$destination/usr/share/omamobile/device-avalon/gpu-firmware.tsv"
 install -Dm644 firmware/s2-firmware.tsv \
   "$destination/usr/share/omamobile/device-avalon/s2-firmware.tsv"
+install -Dm644 owner-layer.tsv \
+  "$destination/usr/share/omamobile/device-avalon/owner-layer.tsv"
+install -Dm755 bin/nord4-modem-provision.sh \
+  "$destination/usr/lib/nord4/nord4-modem-provision.sh"
 install -Dm644 LICENSE "$destination/usr/share/licenses/omamobile-device-avalon/LICENSE"
 install -Dm644 version "$destination/usr/share/omamobile/device-avalon/version"

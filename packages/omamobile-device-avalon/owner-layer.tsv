@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+# The owner's flash-time layer: the files no readable phone partition holds,
+# which the installer copies from the owner's own tree (the daily's
+# /lib/firmware and /usr/local/sbin) into a local copy of the root image
+# before userdata is written. Blobs are never in git or the bundle: this
+# manifest is names, sizes, modes and SHA-256 only (F0764 section 3, F0752,
+# F0743, F0756, F0758; docs/plans/omamobile-s4-install.md).
+#
+# sha256<TAB>size<TAB>mode<TAB>path in the root (source tree path is the same)
+a15836959705fd8ff17d94ca5da30b0d45973f3f9e54038a48c9f6e518668389	843548	0644	/usr/lib/firmware/ath11k/WCN6750/hw1.0/board-2.bin
+435c7bac9a328b8a100df930b84b65b4d579e42be44785d0e60e3729291bb864	80680	0644	/usr/lib/firmware/qcom/gen71100_gmu.bin
+eee95622aa1e487e96de55469a65c5642ce9b8c724f9da768c79fe54df760eff	67348	0644	/usr/lib/firmware/qcom/gen71100_sqe.fw
+74e241837ab1c2786b50b653d32df243f37ab53afda181efbfad63220ca46f6a	12088	0644	/usr/lib/firmware/qcom/lamma/gen71100_zap.mbn
+102b9781943bc647eb532dd6ab2d2d8a451320be59b54d97366ded24b4d6709a	13196	0644	/usr/lib/firmware/qcom/sm7675/OnePlus Nord 4-tplg.bin
+64e88308f354089c475b1878b2e05e4dc777632c0ac06e5851ed69f1782aeefb	5822	0644	/usr/lib/firmware/tfa98xx.cnt
+7def48b04575b025c53f02375077c9734a3e9e5881335b6c688d3deedacfdea6	57848	0755	/usr/local/sbin/rmtfs-nvbk
+94a36c037eb760603bf7e5c9aeeb9904a0896a65c54d540854f4cead6836275a	32592	0755	/usr/local/sbin/tqftpserv

@@ -1,0 +1,102 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Offline tests for tools/owner-layer: verification, refusal (wrong SHA-256,
+# missing file, wrong label) before any write, and a write/read-back into a
+# small ext4. With --fixture DIR, also verify the real device manifest against
+# the owner's own files, which are never in git:
+#   tests/owner-layer --fixture /path/to/owner-tree
+set -euo pipefail
+cd -- "$(dirname -- "$(readlink -f "$0")")/.."
+fail() { printf 'not ok - %s\n' "$1" >&2; exit 1; }
+pass() { printf 'ok - %s\n' "$1"; }
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+
+fixture=""
+while (($#)); do
+  case $1 in
+    --fixture) fixture=${2:?--fixture needs a directory}; shift ;;
+    *) fail "unknown argument $1" ;;
+  esac
+  shift
+done
+
+tool=tools/owner-layer
+[[ -x $tool ]] || fail "$tool is executable"
+
+# --- A two-entry fixture and a small ext4 ------------------------------------
+mkdir -p "$tmp/src/usr/lib/firmware/vendor" "$tmp/src/usr/local/sbin"
+printf 'firmware-bytes\n' > "$tmp/src/usr/lib/firmware/vendor/one.bin"
+printf '#!/bin/sh\nexit 0\n' > "$tmp/src/usr/local/sbin/two"
+{
+  printf '# test manifest\n'
+  printf '%s\t%s\t0644\t/usr/lib/firmware/vendor/one.bin\n' \
+    "$(sha256sum < "$tmp/src/usr/lib/firmware/vendor/one.bin" | cut -d' ' -f1)" \
+    "$(stat -c %s "$tmp/src/usr/lib/firmware/vendor/one.bin")"
+  printf '%s\t%s\t0755\t/usr/local/sbin/two\n' \
+    "$(sha256sum < "$tmp/src/usr/local/sbin/two" | cut -d' ' -f1)" \
+    "$(stat -c %s "$tmp/src/usr/local/sbin/two")"
+} > "$tmp/manifest"
+
+truncate -s 64M "$tmp/img"
+mke2fs -q -t ext4 -F -L omamobile-root "$tmp/img"
+before=$(sha256sum < "$tmp/img" | cut -d' ' -f1)
+"$tool" --manifest "$tmp/manifest" --source "$tmp/src" --check > "$tmp/check" ||
+  fail "check accepts a valid tree"
+[[ $(grep -c '^ok ' "$tmp/check") -eq 2 ]] || fail "check reports both files"
+[[ $(sha256sum < "$tmp/img" | cut -d' ' -f1) == "$before" ]] || fail "check wrote to the image"
+pass "check verifies every entry and writes nothing"
+
+"$tool" --manifest "$tmp/manifest" --source "$tmp/src" --dry-run > "$tmp/dry" ||
+  fail "dry run"
+grep -q 'would write /usr/lib/firmware/vendor/one.bin (0644 root:root)' "$tmp/dry" ||
+  fail "dry run names the firmware file"
+grep -q 'would write /usr/local/sbin/two (0755 root:root)' "$tmp/dry" ||
+  fail "dry run names the binary"
+pass "dry run prints every target and writes nothing"
+
+"$tool" --manifest "$tmp/manifest" --source "$tmp/src" --image "$tmp/img" > "$tmp/apply" ||
+  fail "apply writes a valid tree"
+[[ $(sha256sum < "$tmp/src/usr/lib/firmware/vendor/one.bin" | cut -d' ' -f1) == \
+   $(debugfs -R 'cat /usr/lib/firmware/vendor/one.bin' "$tmp/img" 2>/dev/null | sha256sum | cut -d' ' -f1) ]] ||
+  fail "the firmware file reads back"
+printf 'stat /usr/local/sbin/two\n' | debugfs -f - "$tmp/img" 2>/dev/null > "$tmp/stat"
+grep -q 'Mode:  0755' "$tmp/stat" || fail "the binary is 0755"
+grep -q 'User:     0   Group:     0' "$tmp/stat" || fail "the binary is root:root"
+e2fsck -fn "$tmp/img" >/dev/null 2>&1 || fail "the image is clean after apply"
+pass "apply writes both files, mode and owner, and the image checks clean"
+
+# --- Refusals happen before any write ---------------------------------------
+cp -a "$tmp/src" "$tmp/tampered"
+printf 'X' >> "$tmp/tampered/usr/lib/firmware/vendor/one.bin"
+before=$(sha256sum < "$tmp/img" | cut -d' ' -f1)
+if "$tool" --manifest "$tmp/manifest" --source "$tmp/tampered" --image "$tmp/img" >/dev/null 2>&1; then
+  fail "a changed file is refused"
+fi
+[[ ! -e $tmp/img.new ]] || fail "a refusal left a file behind"
+[[ $(sha256sum < "$tmp/img" | cut -d' ' -f1) == "$before" ]] || fail "a refusal wrote to the image"
+pass "a wrong SHA-256 stops before the first write"
+
+rm "$tmp/tampered/usr/local/sbin/two"
+if "$tool" --manifest "$tmp/manifest" --source "$tmp/tampered" --check >/dev/null 2>&1; then
+  fail "a missing file is refused"
+fi
+pass "a missing file is reported"
+
+truncate -s 64M "$tmp/wrong"
+mke2fs -q -t ext4 -F -L not-omamobile "$tmp/wrong"
+if "$tool" --manifest "$tmp/manifest" --source "$tmp/src" --image "$tmp/wrong" >/dev/null 2>&1; then
+  fail "a non-Omamobile image is refused"
+fi
+pass "the image label is checked"
+
+# --- The real device manifest, against the owner's own files ----------------
+if [[ -n $fixture ]]; then
+  real=packages/omamobile-device-avalon/owner-layer.tsv
+  [[ $(grep -vc '^#' "$real") -eq 8 ]] || fail "the real manifest lists eight entries"
+  "$tool" --manifest "$real" --source "$fixture" --check > "$tmp/real" ||
+    fail "the owner's files do not match the real manifest"
+  [[ $(grep -c '^ok ' "$tmp/real") -eq 8 ]] || fail "all eight owner files verify"
+  pass "the real manifest verifies against the owner's tree ($fixture)"
+else
+  pass "# skip: no --fixture, so the real owner files (never in git) were not checked"
+fi
