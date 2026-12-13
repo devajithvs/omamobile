@@ -1,0 +1,44 @@
+# Lock: keep the on-screen keyboard up wherever the lock types a password.
+# A real touch's release, a focus change or the lock's own fold could take
+# the keyboard away within a frame (F0773 measured 228 ms on the owner's
+# real tap), so once the glance is away and the password field is the input,
+# the lock asks squeekboard (sm.puri.OSK0 SetVisible true) every 200 ms and
+# keeps the field focused. Squeekboard types through virtual-keyboard, so the
+# keys reach the field even without a text-input context. The number pad
+# keeps its own keys, so the guard runs only while the field is shown.
+
+--- i/shell/plugins/lock/LockView.qml
++++ w/shell/plugins/lock/LockView.qml
+@@ -188,7 +188,32 @@
+     if (padShown) foldTimer.restart()
+     else Qt.callLater(requestKeyboard)
+   }
++
++  // The keyboard must stay up wherever the lock types a password (owner,
++  // 2026-12-13: "the keyboard MUST show at all times on the lock screen where
++  // a password is typed"). A real touch's release, a focus change or the
++  // lock's own fold can take it away within one frame, so once the glance is
++  // away and the field is the input, ask squeekboard for it every 200 ms and
++  // keep the field focused: squeekboard types through virtual-keyboard, so
++  // the keys reach the field even without a text-input context (F0773). The
++  // pad keeps its own keys, and with the glance up there is nothing to type
++  // into, so the guard runs only then.
++  readonly property bool keepKeyboardUp: inputEnabled && fieldShown && !authenticatingPassword
++  function keepKeyboard() {
++    if (!root.keepKeyboardUp) return
++    if (passwordInput.enabled && !passwordInput.activeFocus) passwordInput.forceActiveFocus()
++    Quickshell.execDetached(["busctl", "--user", "call", "sm.puri.OSK0", "/sm/puri/OSK0",
++                             "sm.puri.OSK0", "SetVisible", "b", "true"])
++  }
+   Timer {
++    id: keyboardKeepAlive
++    objectName: "lockKeyboardKeepAlive"
++    interval: 200
++    repeat: true
++    running: root.keepKeyboardUp
++    onTriggered: root.keepKeyboard()
++  }
++  Timer {
+     id: foldTimer
+     interval: 400
+     // only on a lock taking input (not the style preview's copy)
