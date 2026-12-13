@@ -46,7 +46,18 @@ grep -q 'blockdev --setro' "$tmp/root/usr/bin/omamobile-storage-guard" \
   || fail "the storage guard sets devices read-only"
 grep -q 'drivers/ath11k' "$tmp/root/usr/bin/omamobile-wifi-bind" \
   || fail "the wifi bind targets the ath11k driver"
-[[ ! -e $tmp/root/usr/local ]] || fail "the package stages nothing under /usr/local"
+# The one package file under /usr/local is the rule 11(a) reboot helper; the
+# owner layer's binaries arrive at install time and are not the package's.
+mapfile -t local_files < <(find "$tmp/root/usr/local" -type f 2>/dev/null)
+[[ ${#local_files[@]} -eq 1 && ${local_files[0]} == "$tmp/root/usr/local/sbin/nord4-reboot-bootloader" ]] \
+  || fail "the package stages nothing under /usr/local except the reboot helper"
+[[ -x $tmp/root/usr/local/sbin/nord4-reboot-bootloader ]] || fail "the reboot helper is executable"
+[[ $(sha256sum "$tmp/root/usr/local/sbin/nord4-reboot-bootloader" | cut -d' ' -f1) \
+   == 4060ad863f50505e6c87179b582671cd0dba68b8ce82f9a8e916d1fec544b30a ]] \
+  || fail "the reboot helper is the proven binary"
+grep -qx 'wifi.cloned-mac-address=permanent' \
+  "$tmp/root/usr/lib/NetworkManager/conf.d/10-nord4-scan.conf" \
+  || fail "the NM default keeps the permanent Wi-Fi address"
 for u in omamobile-storage-guard.service omamobile-wifi-bind.service omamobile-amp-bind.service; do
   [[ -f $tmp/root/usr/lib/systemd/system/$u ]] || fail "the unit $u is installed"
 done
@@ -61,7 +72,7 @@ done
   || fail "the amp bind is wanted by multi-user.target"
 grep -q '^After=local-fs-pre.target' "$tmp/root/usr/lib/systemd/system/omamobile-storage-guard.service" \
   || fail "the guard runs before udev/sysinit"
-pass "the storage guard, the ath11k bind and the amp bind are installed and enabled, and nothing is under /usr/local"
+pass "the storage guard, the ath11k bind and the amp bind are installed and enabled; /usr/local holds only the reboot helper"
 
 # The charge ceiling (ADR-0009/0025/0026): the two daily scripts travel
 # byte-identical, the supervisor is the only writer of charge_behaviour, the

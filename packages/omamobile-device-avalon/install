@@ -133,5 +133,11 @@ install -Dm644 owner-layer.tsv \
   "$destination/usr/share/omamobile/device-avalon/owner-layer.tsv"
 install -Dm755 bin/nord4-modem-provision.sh \
   "$destination/usr/lib/nord4/nord4-modem-provision.sh"
+# The rule 11(a) software route to the bootloader. The daily carries it at
+# /usr/local/sbin; the initramfs has the same bytes, and the package owns it
+# from here so the installed root can always reach fastboot without hands
+# (F0768/F0769). It is the only package file under /usr/local.
+install -Dm755 sbin/nord4-reboot-bootloader \
+  "$destination/usr/local/sbin/nord4-reboot-bootloader"
 install -Dm644 LICENSE "$destination/usr/share/licenses/omamobile-device-avalon/LICENSE"
 install -Dm644 version "$destination/usr/share/omamobile/device-avalon/version"
