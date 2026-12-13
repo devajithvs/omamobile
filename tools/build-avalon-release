@@ -1,0 +1,158 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Rebuild the Avalon (OnePlus Nord 4) alpha release from its published assets:
+# the daily kernel build (Image, DTBs, modules, config), the boot image and
+# initramfs built from it, and the [omamobile] package repository with its
+# public key. It verifies SHA256SUMS, builds the root image and a release
+# bundle in a scratch copy of this tree, compares the built package MANIFEST
+# with the published one, and prints the built root's SHA-256 next to the
+# published expected one. The root is not bit-reproducible (Arch moves and the
+# image carries build stamps): the MANIFEST's package lines (and everything
+# except the `built:`/`repository commit:` header lines) are the check, and a
+# differing root digest is reported, not failed.
+#
+#   tools/build-avalon-release [--release TAG] [--assets DIR] [--work DIR]
+#                              [--version YYYY.MM.DD] [--keep]
+#     --release TAG   the GitHub release on devajithvs/omamobile to download
+#                     (default: avalon-2026.12.13-alpha; needs gh)
+#     --assets DIR    use an already-staged asset directory instead of
+#                     downloading (its SHA256SUMS is verified all the same)
+#     --work DIR      the scratch directory (default: mktemp -d)
+#     --version       the root image version (default: the tag's date)
+#     --keep          keep the scratch directory on success
+#
+# COST: about 15 minutes of a warm host, Docker + qemu-user (the Arch Linux
+# ARM build container), ~20 GB of free disk while it runs. Host packages:
+# docker, qemu-user-static/binfmt, e2fsprogs, zstd, cpio, gpg, python3, tar;
+# bsdtar (libarchive-tools) unless OMARCHY_KEYRING_DIR points at a verified
+# Omarchy keyring folder. It does not touch out/ in this tree: it exports
+# HEAD to the scratch directory first.
+#
+# The release assets this expects (all in one directory, listed in SHA256SUMS):
+#   avalon-kernel-Image-<release>.tar.zst          arch/arm64/boot/Image,
+#                                                  include/config/kernel.release
+#   avalon-kernel-dtbs-<release>.tar.zst           the ABL board DTB, without
+#                                                  the unit's WLAN/BD addresses
+#   avalon-kernel-modules-<release>.tar.zst        the modules tree
+#   avalon-kernel-config-<release>                 the build's .config
+#   avalon-initramfs-<release>.cpio.lz4            the release initramfs
+#   avalon-boot.img                                the header-v2 boot image
+#   omamobile-repo-aarch64.tar.zst                 the [omamobile] repository
+#   omamobile-avalon-public.asc                    its public signing key
+#   MANIFEST                                       the published root MANIFEST
+#   EXPECTED-ROOT.sha256                           the release cut's root digest
+#   RELEASE-NOTES.md                               the notes
+set -euo pipefail
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+say() { printf '\e[1m==> %s\e[0m\n' "$*"; }
+die() { printf '\e[31merror:\e[0m %s\n' "$*" >&2; exit 1; }
+
+TAG=avalon-2026.12.13-alpha
+ASSETS=
+WORK=
+VERSION=
+KEEP=0
+while (($#)); do
+  case $1 in
+    --release) TAG=${2:?--release needs a tag}; shift 2 ;;
+    --assets) ASSETS=${2:?--assets needs a directory}; shift 2 ;;
+    --work) WORK=${2:?--work needs a directory}; shift 2 ;;
+    --version) VERSION=${2:?--version needs YYYY.MM.DD}; shift 2 ;;
+    --keep) KEEP=1; shift ;;
+    -h|--help) awk 'NR > 2 && !/^#/ { exit } NR > 2 { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; exit 0 ;;
+    *) die "unknown option $1 (see --help)" ;;
+  esac
+done
+if [[ -z $VERSION ]]; then
+  VERSION=${TAG#avalon-}
+  VERSION=${VERSION%-alpha}
+fi
+[[ $VERSION =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}$ ]] || die "--version must be YYYY.MM.DD (got '$VERSION')"
+
+download=0
+if [[ -z $ASSETS ]]; then
+  ASSETS=$WORK/assets
+  download=1
+fi
+if [[ ${#WORK} -eq 0 ]]; then
+  WORK=$(mktemp -d "${TMPDIR:-/tmp}/build-avalon-release.XXXXXX")
+else
+  mkdir -p "$WORK"
+fi
+if ((download)); then
+  command -v gh >/dev/null || die "downloading needs gh, or pass --assets DIR"
+  say "downloading $TAG from devajithvs/omamobile"
+  gh release download "$TAG" --repo devajithvs/omamobile --dir "$ASSETS" --clobber
+fi
+[[ -f $ASSETS/SHA256SUMS ]] || die "$ASSETS has no SHA256SUMS"
+say "verifying the release assets"
+(cd "$ASSETS" && sha256sum -c --quiet SHA256SUMS) || die "the release assets do not match SHA256SUMS"
+for f in MANIFEST EXPECTED-ROOT.sha256 avalon-boot.img omamobile-repo-aarch64.tar.zst \
+         omamobile-avalon-public.asc; do
+  [[ -f $ASSETS/$f ]] || die "$ASSETS/$f is missing"
+done
+
+SRC=$WORK/src
+K=$WORK/kernel
+say "exporting HEAD to $SRC"
+mkdir -p "$SRC"
+git -C "$ROOT" archive --format=tar HEAD | tar -C "$SRC" -xf -
+mkdir -p "$SRC/out/avalon/repo" "$SRC/keys/avalon" "$K/images"
+say "staging the repository, the key and the kernel build"
+tar --zstd -xf "$ASSETS/omamobile-repo-aarch64.tar.zst" -C "$SRC/out/avalon/repo"
+cp "$ASSETS/omamobile-avalon-public.asc" "$SRC/keys/avalon/public.asc"
+tar --zstd -xf "$ASSETS"/avalon-kernel-Image-*.tar.zst -C "$K"
+tar --zstd -xf "$ASSETS"/avalon-kernel-dtbs-*.tar.zst -C "$K"
+release=$(cat "$K/include/config/kernel.release")
+cp "$ASSETS"/avalon-kernel-modules-*.tar.zst "$K/modules-$release.tar.zst"
+cp "$ASSETS"/avalon-initramfs-*.cpio.lz4 "$K/initramfs.cpio.lz4"
+cp "$ASSETS/avalon-boot.img" "$K/images/boot.img"
+printf 'avalon\n' >"$K/images/DEVICE"
+touch "$K/images/boot.img"
+
+if [[ -z ${OMARCHY_KEYRING_DIR:-} ]] &&
+   [[ -f $HOME/.cache/omamobile-rootfs/omarchy-keyring/omarchy.gpg ]]; then
+  export OMARCHY_KEYRING_DIR=$HOME/.cache/omamobile-rootfs/omarchy-keyring
+fi
+
+say "building the root image ($VERSION) from the released repository and kernel"
+cd "$SRC"
+DEVICE=avalon KERNEL_OUT="$K" tools/build-rootfs --local avalon --channel local \
+  --version "$VERSION" \
+  --allow-missing "linux-omamobile omamobile-shell omamobile-omarchy hyprland libcamera" \
+  --keep-raw
+
+img=$(ls -1 "out/avalon/omamobile-rootfs-avalon-$VERSION-aarch64.img" 2>/dev/null) ||
+  die "build-rootfs wrote no out/avalon/omamobile-rootfs-avalon-$VERSION-aarch64.img"
+manifest=${img%.img}.MANIFEST
+[[ -f $manifest ]] || die "no $manifest"
+[[ -f $img.zst ]] || die "no $img.zst"
+
+say "assembling the bundle"
+DEVICE=avalon KERNEL_OUT="$K" tools/make-bundle --unsigned --version "$VERSION" \
+  --rootfs "$img.zst"
+
+say "comparing the package MANIFEST (the built: and repository commit: lines are build stamps)"
+filter() { grep -vE '^(built: |repository commit: )' "$1"; }
+if ! diff -u <(filter "$ASSETS/MANIFEST") <(filter "$manifest") >"$WORK/manifest.diff"; then
+  sed -n '1,60p' "$WORK/manifest.diff"
+  die "the built MANIFEST does not match the published one (diff above)"
+fi
+
+got=$(sha256sum "$img" | cut -d' ' -f1)
+want=$(tr -d ' \n' <"$ASSETS/EXPECTED-ROOT.sha256")
+printf '\nroot image: %s\n' "$got"
+printf 'expected:   %s\n' "$want"
+if [[ $got == "$want" ]]; then
+  say "the root image is byte-identical to the release cut"
+else
+  say "the root image differs from the release cut (expected: the root is not bit-reproducible); the MANIFEST matched"
+fi
+
+cd "$ROOT"
+if ((KEEP)); then
+  say "kept $WORK"
+else
+  rm -rf "$WORK"
+fi
+say "done"

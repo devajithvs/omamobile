@@ -13,6 +13,9 @@ provides=(omamobile-device)
 conflicts=(omamobile-device)
 backup=(etc/pacman.d/omamobile-mirrorlist etc/nord4/wifi-country etc/systemd/system.conf.d/10-nord4-watchdog.conf etc/systemd/zram-generator.conf)
 install=omamobile-device-avalon.install
+# The reboot helper is the exact proven static ELF (4060ad86...); makepkg's
+# strip would change its bytes, so this package ships the built files as-is.
+options=('!strip')
 
 # The descriptor is data, not code: read it with bin/omamobile's rules.
 # The package ships no boot files; its units are boot-time services, so

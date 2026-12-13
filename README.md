@@ -61,6 +61,17 @@ Large trees live outside the repo: the Android-side sources, images and captures
 | `~/android/reference` | Captures from the phone. Contains serial numbers and partition backups: never commit |
 | `~/android/factory` | Verified stock factory images, used to restore the phone |
 
+## Avalon alpha (OnePlus Nord 4)
+
+The avalon port (SM7675/Lamma) has an alpha pre-release. Rebuild it with
+`tools/build-avalon-release --release avalon-2026.12.13-alpha` (or `--assets DIR` from a staged copy of the
+release): it verifies the release `SHA256SUMS`, exports this tree's HEAD to a scratch directory, builds the root
+image and a bundle from the released kernel build and `[omamobile]` repository, compares the built package
+`MANIFEST` with the published one and prints the root SHA-256 next to the expected one (the root is not
+bit-reproducible; the manifest is the check). Cost: about **15 minutes** on a warm host with **Docker + qemu-user**
+and about **20 GB** free while it runs. The release carries no root image, bundle, firmware or per-unit data; see
+its `RELEASE-NOTES.md`.
+
 ## Ground rules
 
 - We only ever flash the boot images and userdata. Never `bootloader`, `radio`, `devinfo`, `persist` or calibration partitions.
