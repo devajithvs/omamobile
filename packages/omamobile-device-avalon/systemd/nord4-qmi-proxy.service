@@ -1,0 +1,18 @@
+[Unit]
+Description=QMI proxy on the modem's QRTR node
+Documentation=file:///usr/lib/qmi-proxy
+# Arch libqmi's proxy (F0758). It is what qmicli and the daily's modem
+# tools talk to; ModemManager starts once it is up.
+After=qrtr-ns.service
+Wants=qrtr-ns.service
+Before=nord4-modem-provision.service ModemManager.service
+ConditionPathExists=/usr/lib/qmi-proxy
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/qmi-proxy --no-exit
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

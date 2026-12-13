@@ -1,0 +1,18 @@
+[Unit]
+Description=QIPCRTR name service
+Documentation=file:///usr/bin/qrtr-ns
+ConditionPathExists=/usr/bin/qrtr-ns
+# The daily's Debian qrtr-tools unit (F0758). Arch has no qrtr package, and
+# the binary is not shipped by this package: it is the daily's own build,
+# staged at /usr/bin. Without it the unit is skipped, not failed, and the
+# modem units that want it still run (their own ConditionPathExists gates
+# the binaries). With it, the QRTR name service is up before ModemManager.
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/qrtr-ns -f 1
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

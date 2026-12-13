@@ -62,11 +62,18 @@ for u in nord4-firmware.service nord4-adsp.service nord4-cdsp.service \
          nord4-tqftpserv.service nord4-test-watchdog.service \
          nord4-self-reboot.service nord4-clock-save.service \
          nord4-ufw.service nord4-hotspot.service \
-         nord4-gnss.service nord4-nmea-serve.service; do
+         nord4-gnss.service nord4-nmea-serve.service \
+         qrtr-ns.service nord4-qmi-proxy.service nord4-modem-provision.service; do
   install -Dm644 "systemd/$u" "$destination/usr/lib/systemd/system/$u"
 done
 install -Dm644 etc/systemd/system/geoclue.service.d/10-nord4-nmea.conf \
   "$destination/usr/lib/systemd/system/geoclue.service.d/10-nord4-nmea.conf"
+install -Dm644 systemd/hexagonrpcd-adsp-sensorspd.service.d/10-nord4-adsp.conf \
+  "$destination/usr/lib/systemd/system/hexagonrpcd-adsp-sensorspd.service.d/10-nord4-adsp.conf"
+install -Dm644 systemd/iio-sensor-proxy.service.d/10-nord4-adsp.conf \
+  "$destination/usr/lib/systemd/system/iio-sensor-proxy.service.d/10-nord4-adsp.conf"
+install -Dm644 etc/NetworkManager/conf.d/20-omamobile-unmanaged.conf \
+  "$destination/usr/lib/NetworkManager/conf.d/20-omamobile-unmanaged.conf"
 install -Dm644 etc/ssh/sshd_config.d/20-omamobile-password.conf \
   "$destination/etc/ssh/sshd_config.d/20-omamobile-password.conf"
 install -Dm644 etc/hostapd/nord4-hostapd.conf \
@@ -102,7 +109,9 @@ for u in nord4-adsp.service nord4-cdsp.service nord4-regdom.service \
          nord4-panel-brightness.service nord4-rmtfs.service \
          nord4-tqftpserv.service nord4-test-watchdog.service \
          nord4-self-reboot.service nord4-gnss.service \
-         nord4-nmea-serve.service; do
+         nord4-nmea-serve.service qrtr-ns.service nord4-qmi-proxy.service \
+         nord4-modem-provision.service iio-sensor-proxy.service \
+         hexagonrpcd-adsp-sensorspd.service ModemManager.service; do
   ln -sf "/usr/lib/systemd/system/$u" \
     "$destination/etc/systemd/system/multi-user.target.wants/$u"
 done

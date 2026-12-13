@@ -24,6 +24,9 @@ grep -qx 'PACKAGE=omamobile-device-avalon' "$tmp/root/usr/share/omamobile/device
   || fail "PACKAGE names this package"
 grep -qx 'BOOT_METHOD=android-v2' "$tmp/root/usr/share/omamobile/device.conf" \
   || fail "BOOT_METHOD is android-v2"
+grep -qx 'ROOTFS_PACKAGES="omamobile-audio omamobile-sensor-ssc swh-plugins modemmanager ppp libqmi"' \
+  "$tmp/root/usr/share/omamobile/device.conf" \
+  || fail "the image's package list is the S2/carry set"
 pass "the descriptor is installed verbatim and names this device, package and boot method"
 
 # The boot-time changes the port needs are carried by the package: the
@@ -275,8 +278,8 @@ grep -qx 'ConfigureWithoutCarrier=yes' "$tmp/root/usr/lib/systemd/network/20-usb
   || fail "usb0 is configured without carrier"
 grep -qx 'Address=172.16.43.1/24' "$tmp/root/usr/lib/systemd/network/20-usb0.network" \
   || fail "usb0 is the test link's 172.16.43.1/24"
-[[ $(find "$tmp/root/usr/lib/systemd/system" -maxdepth 1 -type f | wc -l) -eq 22 ]] \
-  || fail "the package stages one networkd file and twenty-two units"
+[[ $(find "$tmp/root/usr/lib/systemd/system" -maxdepth 1 -type f | wc -l) -eq 25 ]] \
+  || fail "the package stages one networkd file and twenty-five units"
 [[ -f $tmp/root/usr/lib/systemd/system/geoclue.service.d/10-nord4-nmea.conf ]] \
   || fail "the GeoClue drop-in is installed"
 [[ ! -e $tmp/root/usr/lib/omamobile ]] || fail "the package stages no boot files"
@@ -291,6 +294,36 @@ cmp -s etc/NetworkManager/conf.d/10-nord4-scan.conf \
   "$tmp/root/usr/lib/NetworkManager/conf.d/10-nord4-scan.conf" \
   || fail "the scan-MAC policy is installed verbatim"
 pass "usb0 is 172.16.43.1/24, the UCM travels with the package, and the scan-MAC policy is installed"
+
+# The modem stack and the sensor order (F0757, F0758): the units name the
+# daily's binaries and are skipped when they are absent; every one of them is
+# enabled, and NM leaves usb0 to networkd.
+for u in qrtr-ns.service nord4-qmi-proxy.service nord4-modem-provision.service; do
+  [[ -f $tmp/root/usr/lib/systemd/system/$u ]] || fail "$u is installed"
+  [[ $(readlink "$tmp/root/etc/systemd/system/multi-user.target.wants/$u") \
+     == /usr/lib/systemd/system/$u ]] || fail "$u is enabled"
+  grep -q '^ConditionPathExists=' "$tmp/root/usr/lib/systemd/system/$u" \
+    || fail "$u is skipped when its daily binary is absent"
+done
+grep -qx 'ExecStart=/usr/lib/qmi-proxy --no-exit' \
+  "$tmp/root/usr/lib/systemd/system/nord4-qmi-proxy.service" \
+  || fail "the QMI proxy is Arch libqmi's binary"
+grep -qx 'ExecStart=/usr/bin/qrtr-ns -f 1' \
+  "$tmp/root/usr/lib/systemd/system/qrtr-ns.service" \
+  || fail "the QRTR name service is the daily's binary"
+for u in iio-sensor-proxy.service hexagonrpcd-adsp-sensorspd.service ModemManager.service; do
+  [[ $(readlink "$tmp/root/etc/systemd/system/multi-user.target.wants/$u") \
+     == /usr/lib/systemd/system/$u ]] || fail "$u is enabled"
+done
+for u in iio-sensor-proxy.service hexagonrpcd-adsp-sensorspd.service; do
+  grep -q '^After=nord4-adsp.service' \
+    "$tmp/root/usr/lib/systemd/system/$u.d/10-nord4-adsp.conf" \
+    || fail "$u starts after the ADSP"
+done
+grep -qx 'unmanaged-devices=interface-name:usb0' \
+  "$tmp/root/usr/lib/NetworkManager/conf.d/20-omamobile-unmanaged.conf" \
+  || fail "NetworkManager leaves usb0 to networkd"
+pass "the qrtr/qmi-provision units, the sensor order and the usb0 unmanaged rule are installed and enabled"
 [[ -f $tmp/root/etc/pacman.d/omamobile-mirrorlist ]] || fail "the [omamobile] channel is installed"
 [[ $(cat "$tmp/root/usr/share/omamobile/device-avalon/version") == "$(cat version)" ]] \
   || fail "the installed version is the package's"

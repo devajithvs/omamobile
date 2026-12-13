@@ -1,0 +1,19 @@
+[Unit]
+Description=Activate the SIM's GW provisioning session
+Documentation=file:///usr/local/sbin/nord4-modem-provision.sh
+# The daily's QMI GW provisioning session (F0758), run once the modem's
+# storage servers and the QMI proxy are up. The script is the daily's own
+# (QMI over QRTR; no partition write) and is not shipped by this package:
+# without it the unit is skipped, not failed.
+After=nord4-qmi-proxy.service nord4-rmtfs.service nord4-tqftpserv.service
+Wants=nord4-qmi-proxy.service
+Before=ModemManager.service
+ConditionPathExists=/usr/local/sbin/nord4-modem-provision.sh
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/nord4-modem-provision.sh
+TimeoutStartSec=180
+
+[Install]
+WantedBy=multi-user.target
