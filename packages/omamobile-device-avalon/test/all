@@ -24,7 +24,7 @@ grep -qx 'PACKAGE=omamobile-device-avalon' "$tmp/root/usr/share/omamobile/device
   || fail "PACKAGE names this package"
 grep -qx 'BOOT_METHOD=android-v2' "$tmp/root/usr/share/omamobile/device.conf" \
   || fail "BOOT_METHOD is android-v2"
-grep -qx 'ROOTFS_PACKAGES="omamobile-audio omamobile-sensor-ssc swh-plugins modemmanager ppp libqmi"' \
+grep -qx 'ROOTFS_PACKAGES="omamobile-audio omamobile-sensor-ssc"' \
   "$tmp/root/usr/share/omamobile/device.conf" \
   || fail "the image's package list is the S2/carry set"
 pass "the descriptor is installed verbatim and names this device, package and boot method"
