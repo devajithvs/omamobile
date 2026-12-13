@@ -136,7 +136,7 @@ if [[ -f $T/state ]]; then
         away=$away_polls; ((reboots == lost_after)) && away=-1
       fi
       save ;;
-    flash\ *) [[ $2 == userdata ]] && cp "$3" "$T/userdata.flashed" ;;
+    flash\ *) mkdir -p "$T/flashed"; cp "$3" "$T/flashed/$2"; [[ $2 != userdata ]] || cp "$3" "$T/userdata.flashed" ;;
     continue) ;;
     *) exit 1 ;;
   esac
@@ -157,7 +157,7 @@ case $1 in
     sed 's/^/(bootloader) /' "$T/vars" >&2; [[ ! -f $T/vars.then ]] || mv "$T/vars.then" "$T/vars"
     g=$(($(cat "$T/getvars" 2>/dev/null || echo 0) + 1)); echo "$g" > "$T/getvars"
     [[ ! -f $T/vars.at.$g ]] || mv "$T/vars.at.$g" "$T/vars" ;;
-  flash) [[ $2 == userdata ]] && cp "$3" "$T/userdata.flashed" ;;
+  flash) mkdir -p "$T/flashed"; cp "$3" "$T/flashed/$2"; [[ $2 != userdata ]] || cp "$3" "$T/userdata.flashed" ;;
 esac
 exit 0
 EOF
@@ -185,6 +185,7 @@ answers() {
 install() {
   : > "$t/fastboot.log"
   rm -f "$t/getvars" "$t/devices"
+  rm -rf "$t/flashed"
   # PROBE=yes: the calling tool's consent to the slot check. The installer's
   # process id is kept for the fake's int_getvar.
   answers | HOME=$t/home PATH="$t/bin:$PATH" OMAMOBILE_SLOT_PROBE_POLL=0.02 OMAMOBILE_SLOT_PROBE_TIMEOUT=1 OMAMOBILE_SLOT_PROBE_CALL_TIMEOUT=2 \
@@ -831,6 +832,156 @@ pass "refuses an image larger than its partition, a partition with no size, an A
 printf '\nBOOT_METHOD=android-v4\n' >> "$R/device/testdev/device.conf"
 install --dry-run || { cat "$t/out"; fail "explicit android-v4 installs"; }
 pass "explicit android-v4 and legacy omitted BOOT_METHOD both work"
+
+# --- android-v2 (avalon): the header-v2 boot.img and userdata, nothing else --
+# The descriptor names the method and the DTB, and no SOC_IDS: this ABL takes
+# the board DTB from the v2 dtb area, so there is no /soc_id selection to
+# name. The one boot image is the header-v2 boot.img from bin/omamobile
+# images, whose inline ramdisk gets the owner's key as a v4 ramdisk does.
+mkdir -p "$t/imagesv2"
+python3 -I - "$t/rd.lz4" "$t/imagesv2/boot.img" <<'PY'
+import struct, sys
+page = 4096
+kernel = b"K" * (2 * page + 17)
+rd = open(sys.argv[1], "rb").read()
+dtb = b"D" * (page + 123)
+cmd = b"console=ttyGS0,115200 rdinit=/init"
+pad = lambda b: b + bytes(-len(b) % page)
+hdr = bytearray(1660)
+struct.pack_into("<8s9I", hdr, 0, b"ANDROID!", len(kernel), 0x8000, len(rd), 0x01000000,
+                 0, 0, 0x100, page, 2)
+hdr[64:64 + len(cmd)] = cmd
+struct.pack_into("<IQ", hdr, 1632, 0, 0)
+struct.pack_into("<I", hdr, 1644, 1660)
+struct.pack_into("<I", hdr, 1648, len(dtb))
+struct.pack_into("<Q", hdr, 1652, 0x1f00000)
+open(sys.argv[2], "wb").write(pad(bytes(hdr)) + pad(kernel) + pad(rd) + pad(dtb))
+PY
+echo testdev > "$t/imagesv2/DEVICE"
+v2descriptor() {
+  cat <<'EOF'
+# test device, android-v2
+CODENAME=testdev
+NAME="Test Phone"
+COMPATIBLE="oneplus,testdev"
+BOOT_METHOD=android-v2
+DTB=qcom/testdev.dtb
+BOOT_IMAGES=boot
+UFS_RW="boot_b userdata"
+EOF
+}
+v2descriptor > "$R/device/testdev/device.conf"
+vars "" "" $'version-bootloader-a:x\nversion-bootloader-b:x'
+v2_boot_sha=$(sha256sum < "$t/imagesv2/boot.img")
+install --images "$t/imagesv2" --dry-run || { cat "$t/out"; fail "an android-v2 dry run succeeds"; }
+expected="    would run: fastboot -s FAKE123 flash boot_b $t/work/ramdisk/boot.img
+    would run: fastboot -s FAKE123 flash userdata $t/work/root.simg
+    would run: fastboot -s FAKE123 --set-active=b
+    would run: fastboot -s FAKE123 continue"
+[[ $(grep 'would run:' "$t/out") == "$expected" ]] || { grep 'would run:' "$t/out"; fail "android-v2 prints exactly boot_b, userdata, set-active b and continue"; }
+[[ -z $(flashing_calls) ]] || fail "an android-v2 dry run only reads variables: $(flashing_calls)"
+pass "android-v2 dry run: exactly boot_b (the image copy), userdata, set-active b and continue"
+
+install --images "$t/imagesv2" || { cat "$t/out"; fail "an android-v2 install succeeds"; }
+want="-s FAKE123 flash boot_b $t/work/ramdisk/boot.img
+-s FAKE123 flash userdata $t/work/root.simg
+-s FAKE123 --set-active=b
+-s FAKE123 continue"
+[[ $(flashing_calls) == "$want" ]] || { flashing_calls; fail "an android-v2 run writes exactly boot_b and userdata, then set-active b and continue"; }
+[[ $(sha256sum < "$t/imagesv2/boot.img") == "$v2_boot_sha" ]] || fail "the shipped android-v2 boot.img is left as built"
+[[ -f $t/flashed/boot_b && -f $t/flashed/userdata ]] || fail "the android-v2 run flashed the boot image copy and userdata"
+[[ $(ls "$t/flashed") == $'boot_b\nuserdata' ]] || fail "nothing but boot_b and userdata is written: $(ls "$t/flashed")"
+pass "android-v2 install: exactly boot_b and userdata, set-active b and continue, and no other partition"
+
+# What was written is the shipped header-v2 image with only the inline
+# ramdisk (and its size, and the header's id) changed: kernel, dtb and
+# cmdline as built, the owner's key in the new ramdisk.
+python3 -I - "$t/imagesv2/boot.img" "$t/flashed/boot_b" <<'PY' || fail "the flashed boot_b is the shipped image with a new inline ramdisk"
+import hashlib, struct, sys
+
+def sect(path):
+    img = open(path, "rb").read()
+    assert img[:8] == b"ANDROID!"
+    page, version = struct.unpack_from("<2I", img, 36)
+    assert (page, version) == (4096, 2), (page, version)
+    assert struct.unpack_from("<I", img, 1644)[0] == 1660
+    k, rd, second = (struct.unpack_from("<I", img, o)[0] for o in (8, 16, 24))
+    dtb = struct.unpack_from("<I", img, 1648)[0]
+    pad = lambda n: -(-n // page) * page
+    o = [page, 0, 0, 0]
+    o[1] = o[0] + pad(k)
+    o[2] = o[1] + pad(rd)
+    o[3] = o[2] + pad(second)
+    assert len(img) == o[3] + pad(dtb)
+    return img, page, (o[0], k), (o[1], rd), (o[2], second), (o[3], dtb)
+
+shipped, _, sk, srd, ss, sd = sect(sys.argv[1])
+built, _, bk, brd, bs, bd = sect(sys.argv[2])
+assert built[sk[0]:sk[0] + sk[1]] == shipped[sk[0]:sk[0] + sk[1]], "kernel changed"
+assert built[sd[0]:sd[0] + sd[1]] == shipped[sd[0]:sd[0] + sd[1]], "dtb changed"
+assert built[64:64 + 34] == b"console=ttyGS0,115200 rdinit=/init", "cmdline changed"
+assert brd[1] > srd[1], "ramdisk did not grow with the owner's key"
+sha = hashlib.sha1()
+for off, size in (bk, brd, bs, (0, 0), bd):
+    data = built[off:off + size] if size else b""
+    sha.update(data)
+    sha.update(struct.pack("<I", size))
+assert built[576:608] == sha.digest().ljust(32, bytes(1)), "the v2 header id was not recomputed"
+PY
+python3 -I - "$t/flashed/boot_b" "$t/boot_b.ramdisk" <<'PY'
+import struct, sys
+img = open(sys.argv[1], "rb").read()
+page, k, rd = struct.unpack_from("<I", img, 36)[0], struct.unpack_from("<I", img, 8)[0], struct.unpack_from("<I", img, 16)[0]
+o = page + (-(-k // page) * page)
+open(sys.argv[2], "wb").write(img[o:o + rd])
+PY
+lz4 -dc "$t/boot_b.ramdisk" > "$t/boot_b.cpio" || fail "the flashed boot_b's inline ramdisk decompresses"
+# The kernel reads concatenated newc archives; cpio(1) stops at the first
+# archive's trailer, so walk them as the installer's marker check does.
+python3 -I - "$t/boot_b.cpio" <<'PY' > "$t/boot_b.names"
+import sys
+data, pos = open(sys.argv[1], "rb").read(), 0
+while pos + 110 <= len(data):
+    if data[pos:pos + 6] not in (b"070701", b"070702"):
+        if data[pos:pos + 1] == b"\0":
+            pos += 1
+            continue
+        sys.exit("not a newc cpio archive")
+    size, namesize = int(data[pos + 54:pos + 62], 16), int(data[pos + 94:pos + 102], 16)
+    print(data[pos + 110:pos + 109 + namesize].decode("utf-8", "replace").rstrip("\0"))
+    pos = (pos + 110 + namesize + 3) & ~3
+    pos = (pos + size + 3) & ~3
+PY
+grep -qxE '(\./)?root/\.ssh/authorized_keys' "$t/boot_b.names" ||
+  { cat "$t/boot_b.names"; fail "the owner's key is in the flashed boot_b's inline ramdisk"; }
+grep -qF -- "$(head -1 "$t/home/.ssh/id_ed25519.pub")" "$t/boot_b.cpio" || fail "the ramdisk holds the owner's key itself"
+pass "android-v2: the flashed boot_b keeps the kernel, dtb and cmdline, and its inline ramdisk holds the owner's key"
+
+: > "$t/fastboot.log"
+install --images "$t/imagesv2" --verify-only || { cat "$t/out"; fail "android-v2 --verify-only passes"; }
+[[ ! -s $t/fastboot.log ]] || fail "android-v2 --verify-only contacts no phone"
+[[ -z $(ls "$t/work") ]] || fail "android-v2 --verify-only leaves no copy in --work"
+pass "android-v2: --verify-only checks the image with no phone"
+
+# The descriptor is the route: without its DTB, or with an android-v4 DTB
+# selector, android-v2 is refused before any phone; so is a second image.
+for bad in 's/^DTB=.*/DTB=/' 's/^DTB=.*/&\nSOC_IDS="a0:0x9845"/' 's/^BOOT_IMAGES=.*/BOOT_IMAGES="boot dtbo"/;s/^UFS_RW=.*/UFS_RW="boot_b dtbo_b userdata"/'; do
+  v2descriptor | sed "$bad" > "$R/device/testdev/device.conf"
+  if install --images "$t/imagesv2" --dry-run; then cat "$t/out"; fail "android-v2 accepted the descriptor change: $bad"; fi
+  [[ ! -s "$t/fastboot.log" ]] || fail "android-v2 ($bad) reached fastboot"
+done
+v2descriptor | sed 's/^DTB=.*/DTB=/' > "$R/device/testdev/device.conf"
+install --images "$t/imagesv2" --dry-run && fail "android-v2 without DTB installs"
+grep -c 'android-v2 needs DTB' "$t/out" >/dev/null || { cat "$t/out"; fail "names the missing DTB"; }
+v2descriptor | sed 's/^DTB=.*/&\nSOC_IDS="a0:0x9845"/' > "$R/device/testdev/device.conf"
+install --images "$t/imagesv2" --dry-run && fail "android-v2 with SOC_IDS installs"
+grep -c 'SOC_IDS/SOC_COMPATIBLE select ABL' "$t/out" >/dev/null || { cat "$t/out"; fail "says SOC_IDS belongs to android-v4"; }
+v2descriptor | sed 's/^BOOT_IMAGES=.*/BOOT_IMAGES="boot dtbo"/;s/^UFS_RW=.*/UFS_RW="boot_b dtbo_b userdata"/' > "$R/device/testdev/device.conf"
+install --images "$t/imagesv2" --dry-run && fail "android-v2 with two images installs"
+grep -c 'android-v2 BOOT_IMAGES may hold only boot' "$t/out" >/dev/null || { cat "$t/out"; fail "refuses a second android-v2 image"; }
+[[ ! -s "$t/fastboot.log" ]] || fail "an android-v2 descriptor refused before the phone"
+pass "android-v2: the descriptor's DTB is the route (no SOC_IDS bypass); a missing DTB, SOC_IDS, or a second image is refused before the phone"
+descriptor > "$R/device/testdev/device.conf"
 
 # A release bundle: install beside device.conf and images/, the root image next to it
 BD=$t/bundle/omamobile-testdev-2026.10.13

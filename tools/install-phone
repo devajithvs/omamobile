@@ -9,7 +9,8 @@
 # What it writes, and nothing else:
 #   - slot B's boot images, one "fastboot flash <image>_b" per BOOT_IMAGES
 #     entry of the device descriptor, each checked against its storage-guard
-#     allowlist (UFS_RW);
+#     allowlist (UFS_RW); for BOOT_METHOD=android-v2 that is the one
+#     header-v2 boot.img, whose inline ramdisk carries the owner's key;
 #   - "fastboot flash userdata" with the root image (this ERASES userdata:
 #     stock Android on slot A needs a factory reset if it is ever booted again);
 #   - "fastboot --set-active=b", then "fastboot continue" (never "fastboot
@@ -59,7 +60,8 @@
 # slot B, docs/RELEASES.md §5.3), shows exactly what it will run, and waits
 # for the codename to be typed. The phone's first boot
 # (omamobile-firstboot) creates the user from that file and deletes it.
-# The key also goes into a copy of slot B's ramdisk image, as
+# The key also goes into a copy of slot B's ramdisk image (vendor_boot or
+# vendor_kernel_boot, or android-v2's boot.img, whose ramdisk is inline), as
 # omamobile-boot-update appends it, so the initramfs's rescue SSH takes it.
 #
 #   install-phone [--dry-run] [options]
@@ -234,14 +236,29 @@ BOOT_UPDATE_AUTO_WRITE=${D[BOOT_UPDATE_AUTO_WRITE]-yes}
 # Legacy descriptors omit BOOT_METHOD; only their Android v4 path is installable.
 # Refuse before image preparation or any fastboot query/write.
 BOOT_METHOD=${D[BOOT_METHOD]-android-v4}
-[[ $BOOT_METHOD == android-v4 ]] || die "$conf: unsupported BOOT_METHOD=$BOOT_METHOD; install-phone supports only android-v4"
-# The descriptor names how ABL picks the base DTB: SOC_IDS (/soc_id, gs101
-# and gs201) or SOC_COMPATIBLE (/soc_compatible, zuma), exactly one, as
+case $BOOT_METHOD in
+  android-v4) ;;
+  android-v2)
+    # avalon's ABL starts one header-v2 boot.img with the board DTB in its
+    # dtb area, so ABL picks no base DTB and the descriptor names the DTB
+    # images packs (bin/omamobile checks the same keys). SOC_IDS and
+    # SOC_COMPATIBLE are android-v4's (/soc_id, /soc_compatible); a
+    # descriptor that names them on a v2 phone is refused, not ignored.
+    [[ -z ${D[SOC_IDS]:-} && -z ${D[SOC_COMPATIBLE]:-} ]] ||
+      die "$conf: SOC_IDS/SOC_COMPATIBLE select ABL's base DTB for android-v4; android-v2 packs the DTB named by DTB"
+    [[ -n ${D[DTB]:-} ]] ||
+      die "$conf: android-v2 needs DTB, the board DTB packed in the v2 dtb area (bin/omamobile images)" ;;
+  *) die "$conf: unsupported BOOT_METHOD=$BOOT_METHOD; install-phone supports android-v4 and android-v2" ;;
+esac
+# android-v4 names how ABL picks the base DTB: SOC_IDS (/soc_id, gs101 and
+# gs201) or SOC_COMPATIBLE (/soc_compatible, zuma), exactly one, as
 # bin/omamobile checks. A staged descriptor names neither and is refused.
-if [[ -n ${D[SOC_IDS]:-} && -n ${D[SOC_COMPATIBLE]:-} ]]; then
-  die "$conf: SOC_IDS and SOC_COMPATIBLE are exclusive"
-elif [[ -z ${D[SOC_IDS]:-} && -z ${D[SOC_COMPATIBLE]:-} ]]; then
-  die "$conf: SOC_IDS is missing (or SOC_COMPATIBLE); this device can't be installed yet"
+if [[ $BOOT_METHOD == android-v4 ]]; then
+  if [[ -n ${D[SOC_IDS]:-} && -n ${D[SOC_COMPATIBLE]:-} ]]; then
+    die "$conf: SOC_IDS and SOC_COMPATIBLE are exclusive"
+  elif [[ -z ${D[SOC_IDS]:-} && -z ${D[SOC_COMPATIBLE]:-} ]]; then
+    die "$conf: SOC_IDS is missing (or SOC_COMPATIBLE); this device can't be installed yet"
+  fi
 fi
 # BOOTLOADER_SLOT_PROBE=yes turns on slot_probe below for this phone: the
 # round trip that reads the other slot's bootloader version. Off unless set,
@@ -289,6 +306,10 @@ for tool in "$FASTBOOT" debugfs dumpe2fs e2fsck img2simg zstd openssl sha256sum 
 done
 BOOT_IMAGES=${D[BOOT_IMAGES]:-} UFS_RW=${D[UFS_RW]:-}
 [[ -n $BOOT_IMAGES && -n $UFS_RW ]] || die "$conf: BOOT_IMAGES and UFS_RW are required"
+# android-v2 packs one header-v2 boot.img, kernel and inline ramdisk and DTB
+# in one image: the only write besides userdata is boot_b.
+[[ $BOOT_METHOD != android-v2 || $BOOT_IMAGES == boot ]] ||
+  die "$conf: android-v2 BOOT_IMAGES may hold only boot, not '$BOOT_IMAGES'"
 # The only images an install writes, and the only names the storage guard's
 # allowlist may hold (bin/omamobile's UFS_RW_ALLOWED): a descriptor that
 # names anything else (vbmeta, abl, modem) is refused, in both formats,
@@ -650,17 +671,64 @@ fi
 # directory of its own in --work that only this run removes: another install
 # may be waiting there for its answers, with its images staged.
 verify_dir=""
-# vendor_ramdisk get IMG OUT, or vendor_ramdisk set IMG RAMDISK OUT (inline,
-# because a bundle ships this script alone)
-vendor_ramdisk() {
+# ramdisk get IMG OUT, or ramdisk set IMG RAMDISK OUT (inline, because a
+# bundle ships this script alone). IMG is a v4 vendor boot image or
+# android-v2's header-v2 boot image, whose ramdisk is inline.
+ramdisk() {
   python3 -I - "$@" <<'PY'
-import struct, sys
+import hashlib, struct, sys
 
 def bad(why):
     print("%s: %s" % (sys.argv[2], why), file=sys.stderr)
     sys.exit(1)
 
 img = open(sys.argv[2], "rb").read()
+pad = lambda n, p: -(-n // p) * p
+if img[:8] == b"ANDROID!":
+    # boot_img_hdr_v2: magic, the size/address fields (kernel_size 8,
+    # ramdisk_size 16, second_size 24), page_size 36, header_version 40,
+    # header_size 1644, dtb_size 1648; sections kernel, ramdisk, second,
+    # dtb, each padded to the page
+    if len(img) < 1660:
+        bad("truncated boot image")
+    page, version = struct.unpack_from("<2I", img, 36)
+    hdr_size = struct.unpack_from("<I", img, 1644)[0]
+    k_size = struct.unpack_from("<I", img, 8)[0]
+    rd_size = struct.unpack_from("<I", img, 16)[0]
+    second_size = struct.unpack_from("<I", img, 24)[0]
+    dtb_size = struct.unpack_from("<I", img, 1648)[0]
+    if version != 2 or hdr_size != 1660:
+        bad("not a v2 boot image")
+    if page < 2048 or page & (page - 1):
+        bad("odd page size %d" % page)
+    o_k = page
+    o_rd = o_k + pad(k_size, page)
+    o_second = o_rd + pad(rd_size, page)
+    o_dtb = o_second + pad(second_size, page)
+    if len(img) != o_dtb + pad(dtb_size, page):
+        bad("its sections don't add up to its size (a footer?)")
+    mv = memoryview(img)
+    if sys.argv[1] == "get":
+        open(sys.argv[3], "wb").write(mv[o_rd:o_rd + rd_size])
+        sys.exit(0)
+    ramdisk = open(sys.argv[3], "rb").read()
+    head = bytearray(img[:page])
+    struct.pack_into("<I", head, 16, len(ramdisk))
+    # The v2 header's id: mkbootimg hashes each section, then its 4-byte
+    # size, with the empty second and recovery dtbo sections as 0
+    sha = hashlib.sha1()
+    for data in (mv[o_k:o_k + k_size], ramdisk, mv[o_second:o_second + second_size], b"",
+                 mv[o_dtb:o_dtb + dtb_size]):
+        sha.update(data)
+        sha.update(struct.pack("<I", len(data)))
+    head[576:608] = sha.digest().ljust(32, bytes(1))
+    with open(sys.argv[4], "wb") as f:
+        f.write(head)
+        f.write(mv[o_k:o_k + pad(k_size, page)])
+        f.write(ramdisk + bytes(pad(len(ramdisk), page) - len(ramdisk)))
+        f.write(mv[o_second:o_second + pad(second_size, page)])
+        f.write(mv[o_dtb:o_dtb + pad(dtb_size, page)])
+    sys.exit(0)
 # vendor_boot_img_hdr_v4: magic, header_version, page_size, kernel_addr,
 # ramdisk_addr, vendor_ramdisk_size (offset 24), cmdline[2048], tags_addr,
 # name[16], header_size (2096), dtb_size, dtb_addr (u64),
@@ -676,11 +744,10 @@ if page < 2048 or page & (page - 1):
     bad("odd page size %d" % page)
 if (entries, entry_size, table_size) != (1, 108, 108):
     bad("expected one vendor ramdisk, as bin/omamobile images builds")
-pad = lambda n: -(-n // page) * page
-o_rd = pad(2128)
-o_dtb = o_rd + pad(rd_size)
-o_table = o_dtb + pad(dtb_size)
-if len(img) != o_table + pad(table_size) + pad(bootconfig_size):
+o_rd = pad(2128, page)
+o_dtb = o_rd + pad(rd_size, page)
+o_table = o_dtb + pad(dtb_size, page)
+if len(img) != o_table + pad(table_size, page) + pad(bootconfig_size, page):
     bad("its sections don't add up to its size (a footer?)")
 if struct.unpack_from("<2I", img, o_table) != (rd_size, 0):
     bad("its ramdisk table doesn't match its header")
@@ -692,11 +759,12 @@ head, tail = bytearray(img[:o_rd]), bytearray(img[o_dtb:])
 struct.pack_into("<I", head, 24, len(ramdisk))
 struct.pack_into("<I", tail, o_table - o_dtb, len(ramdisk))
 with open(sys.argv[4], "wb") as f:
-    f.write(head + ramdisk + bytes(pad(len(ramdisk)) - len(ramdisk)) + tail)
+    f.write(head + ramdisk + bytes(pad(len(ramdisk), page) - len(ramdisk)) + tail)
 PY
 }
 ramdisk_image=""
-if [[ " $BOOT_IMAGES " == *" vendor_kernel_boot "* ]]; then ramdisk_image=vendor_kernel_boot
+if [[ $BOOT_METHOD == android-v2 ]]; then ramdisk_image=boot
+elif [[ " $BOOT_IMAGES " == *" vendor_kernel_boot "* ]]; then ramdisk_image=vendor_kernel_boot
 elif [[ " $BOOT_IMAGES " == *" vendor_boot "* ]]; then ramdisk_image=vendor_boot; fi
 [[ -z $ramdisk_image || -z ${avb_size[$ramdisk_image]:-} ]] ||
   die "$conf: AVB_FOOTERS names $ramdisk_image, which carries the ramdisk: the owner's key can't be added to a signed image"
@@ -759,7 +827,7 @@ fcntl.flock(lock, fcntl.LOCK_SH)
 open(os.path.join(mine, mark), "x").close()
 PY
   fi
-  vendor_ramdisk get "$images/$ramdisk_image.img" "$verify_dir/shipped.cpio.lz4" || die "can't read the ramdisk of $ramdisk_image.img"
+  ramdisk get "$images/$ramdisk_image.img" "$verify_dir/shipped.cpio.lz4" || die "can't read the ramdisk of $ramdisk_image.img"
   lz4 -dc "$verify_dir/shipped.cpio.lz4" > "$verify_dir/shipped.cpio" || die "lz4 couldn't decompress $ramdisk_image.img's ramdisk"
   # With --quiet, cpio -it says nothing when it lists the archive; given bytes
   # that aren't one, it prints a line for every offset it tries and then its
@@ -1263,9 +1331,10 @@ note "converted to an Android sparse image ($(du -h "$sparse" | cut -f1))"
 # an image the bundle should already hold (§11 step 4, #564). So a copy of the
 # ramdisk image gets what lib/omamobile-boot-images appends, by its commands
 # with the modes pacman's umask gives them: a cpio holding the key, after the
-# shipped archive in one lz4 stream; vendor_ramdisk then sets the new size in
-# the copy's v4 header and ramdisk table, where mkbootimg puts it. With the
-# phone's lz4 and cpio that is the hook's image byte for byte, under any umask
+# shipped archive in one lz4 stream; ramdisk then sets the new size in the
+# copy's header (a v4 vendor boot's table, or the v2 boot header, where the
+# v2 id is recomputed too), where mkbootimg puts it. With the phone's lz4 and
+# cpio that is the hook's image byte for byte, under any umask
 # (tests/install-phone-initramfs).
 # A ramdisk that already holds authorized_keys (a development initramfs) is
 # left as built.
@@ -1289,7 +1358,7 @@ if [[ -n $ramdisk_image ]]; then
       die "cpio couldn't pack the owner's key for the initramfs"
     cat "$verify_dir/shipped.cpio" "$ramdisk_dir/extra.cpio" | lz4 -l -9 -q > "$ramdisk_dir/initramfs.cpio.lz4" ||
       die "lz4 couldn't recompress $ramdisk_image.img's ramdisk with the owner's key"
-    vendor_ramdisk set "$images/$ramdisk_image.img" "$ramdisk_dir/initramfs.cpio.lz4" "$ramdisk_dir/$ramdisk_image.img" ||
+    ramdisk set "$images/$ramdisk_image.img" "$ramdisk_dir/initramfs.cpio.lz4" "$ramdisk_dir/$ramdisk_image.img" ||
       die "rewriting $ramdisk_image.img with the new ramdisk failed"
     isize=$(stat -c %s "$ramdisk_dir/$ramdisk_image.img")
     ((isize <= part_size[$ramdisk_image])) ||
