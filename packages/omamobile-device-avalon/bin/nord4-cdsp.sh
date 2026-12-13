@@ -6,7 +6,7 @@
 # own set is on the server root in /lib/firmware, readable only after local-fs, and
 # the two FastRPC shells are in /usr/lib/dsp. Writing "start" now loads them; the
 # FastRPC driver then creates /dev/fastrpc-cdsp, which 60-fastrpc.rules hands to the
-# fastrpc group so dvalapar can open it without sudo.
+# fastrpc group so the device user can open it without sudo.
 #
 # Run by nord4-cdsp.service. It starts the remoteproc and nothing else: no DSP
 # program is loaded and no argument is passed to one.

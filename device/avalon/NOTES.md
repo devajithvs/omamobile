@@ -17,7 +17,7 @@ staged from the owner's own images (never shipped).
 
 - The test link is `usb0` at `172.16.43.1/24`
   (`/usr/lib/systemd/network/20-usb0.network`), reached from the host's
-  `enx024e34000002` (`172.16.43.2/24`) with `ssh dvalapar@172.16.43.1`.
+  `enx024e34000002` (`172.16.43.2/24`) with `ssh <device-user>@172.16.43.1`.
 - The install-link gadget at `172.16.42.1/24` belongs to
   `omamobile-install-link`; only one of the two must claim the UDC at a time
   (F0751 §4).

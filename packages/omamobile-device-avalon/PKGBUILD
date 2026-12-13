@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Maintainer: Devajith V S <devajithvs@users.noreply.github.com>
+# Maintainer: Omamobile contributors <maintainers@omamobile.invalid>
 pkgname=omamobile-device-avalon
 pkgver=$(cat "${startdir:-.}/version")
 pkgrel=1
