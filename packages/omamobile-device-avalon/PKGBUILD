@@ -3,19 +3,19 @@
 pkgname=omamobile-device-avalon
 pkgver=$(cat "${startdir:-.}/version")
 pkgrel=1
-pkgdesc="Omamobile support for the OnePlus Nord 4 (avalon): the device descriptor and the [omamobile] channel; no boot-time service"
+pkgdesc="Omamobile support for the OnePlus Nord 4 (avalon): the device descriptor, the charge ceiling and the [omamobile] channel"
 arch=(aarch64)
 url="https://github.com/devajithvs/nord4_mainline"
 license=(MIT)
-depends=(bash systemd)
+depends=(bash systemd polkit)
 provides=(omamobile-device)
 conflicts=(omamobile-device)
 backup=(etc/pacman.d/omamobile-mirrorlist)
 install=omamobile-device-avalon.install
 
 # The descriptor is data, not code: read it with bin/omamobile's rules.
-# The package ships no boot files and starts no service, so
-# OMAMOBILE_BOOT_FILES does not apply to it.
+# The package ships no boot files; its units are boot-time services, so
+# OMAMOBILE_BOOT_FILES does not apply to them.
 
 check() {
   "$startdir/test/all"

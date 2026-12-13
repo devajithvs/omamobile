@@ -58,9 +58,66 @@ grep -q '^After=local-fs-pre.target' "$tmp/root/usr/lib/systemd/system/omamobile
   || fail "the guard runs before udev/sysinit"
 pass "the storage guard, the ath11k bind and the amp bind are installed and enabled, and nothing is under /usr/local"
 
+# The charge ceiling (ADR-0009/0025/0026): the two daily scripts travel
+# byte-identical, the supervisor is the only writer of charge_behaviour, the
+# service is enabled, and the launcher's one-shot unit is polkit-granted.
+for b in usr/bin/avalon_charge_ceiling.sh usr/bin/nord4-charge-full; do
+  [[ -x $tmp/root/$b ]] || fail "$b is installed and executable"
+  bash -n "$tmp/root/$b" || fail "$b parses"
+done
+cmp -s bin/avalon_charge_ceiling.sh "$tmp/root/usr/bin/avalon_charge_ceiling.sh" \
+  || fail "the supervisor is installed verbatim"
+cmp -s bin/nord4-charge-full "$tmp/root/usr/bin/nord4-charge-full" \
+  || fail "the one-shot command is installed verbatim"
+grep -q 'STOP_SOC=${STOP_SOC:-45}' "$tmp/root/usr/bin/avalon_charge_ceiling.sh" \
+  || fail "the ceiling stops at 45"
+grep -q 'RESUME_SOC=${RESUME_SOC:-40}' "$tmp/root/usr/bin/avalon_charge_ceiling.sh" \
+  || fail "the ceiling resumes at 40"
+grep -q 'bq27541-0' "$tmp/root/usr/bin/avalon_charge_ceiling.sh" \
+  || fail "the supervisor reads the pack gauge"
+grep -q 'qcom-battmgr-bat/charge_behaviour' "$tmp/root/usr/bin/avalon_charge_ceiling.sh" \
+  || fail "the supervisor writes charge_behaviour"
+grep -qx 'TARGET=85' "$tmp/root/usr/bin/nord4-charge-full" \
+  || fail "the going-out target is 85"
+grep -q 'charge-target' "$tmp/root/usr/bin/nord4-charge-full" \
+  || fail "the one-shot command writes the target file"
+[[ $(grep -rl 'charge_behaviour' "$tmp/root" | wc -l) -eq 1 ]] \
+  || fail "only the supervisor writes charge_behaviour"
+[[ -f $tmp/root/usr/lib/systemd/system/charge-ceiling.service ]] \
+  || fail "charge-ceiling.service is installed"
+grep -qx 'ExecStart=/usr/bin/avalon_charge_ceiling.sh' \
+  "$tmp/root/usr/lib/systemd/system/charge-ceiling.service" \
+  || fail "the service runs the installed supervisor"
+[[ $(readlink "$tmp/root/etc/systemd/system/multi-user.target.wants/charge-ceiling.service") \
+   == /usr/lib/systemd/system/charge-ceiling.service ]] \
+  || fail "the charge ceiling is wanted by multi-user.target"
+[[ -f $tmp/root/usr/lib/systemd/system/nord4-charge-full.service ]] \
+  || fail "the one-shot unit is installed"
+grep -qx 'Type=oneshot' "$tmp/root/usr/lib/systemd/system/nord4-charge-full.service" \
+  || fail "the one-shot unit is a oneshot"
+grep -qx 'ExecStart=/usr/bin/nord4-charge-full' \
+  "$tmp/root/usr/lib/systemd/system/nord4-charge-full.service" \
+  || fail "the one-shot unit runs the installed command"
+[[ -f $tmp/root/usr/share/polkit-1/rules.d/50-omamobile-charge-full.rules ]] \
+  || fail "the launcher's polkit rule is installed"
+grep -q '"nord4-charge-full.service"' \
+  "$tmp/root/usr/share/polkit-1/rules.d/50-omamobile-charge-full.rules" \
+  || fail "polkit grants the one-shot unit"
+dl=$tmp/root/usr/share/applications/nord4-charge-full.desktop
+[[ -f $dl ]] || fail "the launcher entry is installed"
+grep -qx 'Type=Application' "$dl" || fail "the launcher entry is an application"
+grep -qx 'NoDisplay=false' "$dl" || fail "the launcher entry is visible"
+grep -qx 'Exec=systemctl start --no-ask-password nord4-charge-full.service' "$dl" \
+  || fail "the launcher entry starts the granted unit"
+if command -v desktop-file-validate >/dev/null 2>&1; then
+  desktop-file-validate "$dl" || fail "desktop-file-validate accepts the launcher entry"
+fi
+pass "the charge ceiling and its 85% launcher target are installed, enabled and single-writer"
+
 # A package that runs at boot needs a hang marker and a safe failure
-# The two boot-time units above are the port's only services and both are
-# hang-safe (CONTRIBUTING.md section 6.3); this networkd file starts nothing.
+# The boot-time units above are hang-safe (CONTRIBUTING.md section 6.3): each
+# logs a refusal and exits 0 when its hardware is absent; this networkd file
+# starts nothing.
 cmp -s vendor/systemd/network/20-usb0.network \
   "$tmp/root/usr/lib/systemd/network/20-usb0.network" \
   || fail "install ships 20-usb0.network verbatim"
@@ -68,8 +125,8 @@ grep -qx 'ConfigureWithoutCarrier=yes' "$tmp/root/usr/lib/systemd/network/20-usb
   || fail "usb0 is configured without carrier"
 grep -qx 'Address=172.16.43.1/24' "$tmp/root/usr/lib/systemd/network/20-usb0.network" \
   || fail "usb0 is the test link's 172.16.43.1/24"
-[[ $(find "$tmp/root/usr/lib/systemd" -type f | wc -l) -eq 4 ]] \
-  || fail "the package stages one networkd file and three units"
+[[ $(find "$tmp/root/usr/lib/systemd" -type f | wc -l) -eq 6 ]] \
+  || fail "the package stages one networkd file and five units"
 [[ ! -e $tmp/root/usr/lib/omamobile ]] || fail "the package stages no boot files"
 # The UCM the S2 audio work needs, and the scan-MAC policy the Wi-Fi path needs.
 cmp -s "ucm2/conf.d/sm7675/OnePlus Nord 4.conf" \

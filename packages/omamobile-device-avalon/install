@@ -4,7 +4,9 @@
 # by this package because each repairs a driver that probes before the root is
 # mounted: the storage guard (read-only NV partitions, F0744), the ath11k bind
 # (F0743) and the TFA9873 container rebind (F0751/F0756). All are safe: each
-# logs a refusal and exits 0. Nothing else is enabled.
+# logs a refusal and exits 0. The charge ceiling (ADR-0009/0025/0026) is the
+# fourth enabled unit; its one-shot 85% target is started on demand from the
+# launcher (polkit, active local user) and is not enabled.
 #   ./install DESTDIR
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
@@ -24,6 +26,16 @@ install -Dm644 systemd/omamobile-wifi-bind.service \
   "$destination/usr/lib/systemd/system/omamobile-wifi-bind.service"
 install -Dm644 systemd/omamobile-amp-bind.service \
   "$destination/usr/lib/systemd/system/omamobile-amp-bind.service"
+install -Dm755 bin/avalon_charge_ceiling.sh "$destination/usr/bin/avalon_charge_ceiling.sh"
+install -Dm755 bin/nord4-charge-full "$destination/usr/bin/nord4-charge-full"
+install -Dm644 systemd/charge-ceiling.service \
+  "$destination/usr/lib/systemd/system/charge-ceiling.service"
+install -Dm644 systemd/nord4-charge-full.service \
+  "$destination/usr/lib/systemd/system/nord4-charge-full.service"
+install -Dm644 polkit/50-omamobile-charge-full.rules \
+  "$destination/usr/share/polkit-1/rules.d/50-omamobile-charge-full.rules"
+install -Dm644 applications/nord4-charge-full.desktop \
+  "$destination/usr/share/applications/nord4-charge-full.desktop"
 install -d "$destination/etc/systemd/system/sysinit.target.wants"
 ln -sf /usr/lib/systemd/system/omamobile-storage-guard.service \
   "$destination/etc/systemd/system/sysinit.target.wants/omamobile-storage-guard.service"
@@ -32,6 +44,8 @@ ln -sf /usr/lib/systemd/system/omamobile-wifi-bind.service \
   "$destination/etc/systemd/system/multi-user.target.wants/omamobile-wifi-bind.service"
 ln -sf /usr/lib/systemd/system/omamobile-amp-bind.service \
   "$destination/etc/systemd/system/multi-user.target.wants/omamobile-amp-bind.service"
+ln -sf /usr/lib/systemd/system/charge-ceiling.service \
+  "$destination/etc/systemd/system/multi-user.target.wants/charge-ceiling.service"
 install -Dm644 etc/NetworkManager/conf.d/10-nord4-scan.conf \
   "$destination/usr/lib/NetworkManager/conf.d/10-nord4-scan.conf"
 install -Dm644 "ucm2/conf.d/sm7675/OnePlus Nord 4.conf" \

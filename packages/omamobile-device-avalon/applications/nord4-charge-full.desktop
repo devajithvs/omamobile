@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Charge to 85% (going out)
+Comment=One-shot charge to 85% instead of the 45% ceiling; reverts on unplug
+Exec=systemctl start --no-ask-password nord4-charge-full.service
+Icon=battery-good-symbolic
+Terminal=false
+Categories=System;Settings;
+NoDisplay=false
+Keywords=charge;battery;85;going out;

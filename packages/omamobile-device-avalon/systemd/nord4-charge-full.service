@@ -1,0 +1,8 @@
+[Unit]
+Description=One-shot 85% "going out" charge target (ADR-0026)
+Documentation=file:///usr/bin/nord4-charge-full
+After=charge-ceiling.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/nord4-charge-full

@@ -1,0 +1,16 @@
+[Unit]
+Description=Avalon charge ceiling (ADR-0009, the userspace half)
+Documentation=file:///usr/bin/avalon_charge_ceiling.sh
+# battmgr appears only once the ADSP is up. That unit is not in this package
+# yet, so the supervisor's Restart=always waits for the sysfs control: a
+# missing control exits 1 and is retried every RestartSec.
+After=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/avalon_charge_ceiling.sh
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

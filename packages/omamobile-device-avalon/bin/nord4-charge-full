@@ -1,0 +1,23 @@
+#!/bin/sh
+# "Going out": one-shot charge to 85 % instead of the 45 % ceiling (ADR-0026).
+#
+# Writes the target the charge-ceiling supervisor reads, then restarts it so the
+# resume happens now rather than at the next 30 s sample. The supervisor removes
+# the target on the first unplug-then-replug, so the phone is back at 45/40 the
+# next time it is docked.
+set -eu
+
+TARGET_FILE=${CHARGE_TARGET_FILE:-/run/nord4/charge-target}
+TARGET=85
+
+install -d -m 0755 "$(dirname "$TARGET_FILE")"
+tmp="$TARGET_FILE.tmp.$$"
+printf '%s\n' "$TARGET" > "$tmp"
+mv "$tmp" "$TARGET_FILE"
+
+# The file alone is enough; the restart makes the change immediate. A missing
+# unit is not an error for this command (it still records the target).
+systemctl restart charge-ceiling.service 2>/dev/null || true
+
+printf 'one-shot charge target %s%% at %s; the ceiling returns to 45/40 on the first unplug/replug\n' \
+	"$TARGET" "$TARGET_FILE"
