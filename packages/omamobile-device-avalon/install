@@ -1,12 +1,14 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Stage omamobile-device-avalon into DESTDIR. Three boot-time units are enabled
-# by this package because each repairs a driver that probes before the root is
-# mounted: the storage guard (read-only NV partitions, F0744), the ath11k bind
-# (F0743) and the TFA9873 container rebind (F0751/F0756). All are safe: each
-# logs a refusal and exits 0. The charge ceiling (ADR-0009/0025/0026) is the
-# fourth enabled unit; its one-shot 85% target is started on demand from the
-# launcher (polkit, active local user) and is not enabled.
+# Stage omamobile-device-avalon into DESTDIR. The boot-time units are enabled by
+# this package because each repairs a driver that probes before the root is
+# mounted (the storage guard, F0744; the ath11k bind, F0743; the TFA9873
+# container, F0751/F0756) or brings up a platform service the daily runs (the
+# charge ceiling, the ADSP/CDSP, the regulatory domain, the GPU OPP cap, the
+# touch boost, the panel brightness, rmtfs/tqftpserv, the watchdog, the clock
+# epoch). All are hang-safe: a refusal is logged and a failed oneshot keeps the
+# unit successful, so none can block boot. The one-shot 85% target is started
+# on demand from the launcher (polkit, active local user) and is not enabled.
 #   ./install DESTDIR
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
@@ -36,6 +38,29 @@ install -Dm644 polkit/50-omamobile-charge-full.rules \
   "$destination/usr/share/polkit-1/rules.d/50-omamobile-charge-full.rules"
 install -Dm644 applications/nord4-charge-full.desktop \
   "$destination/usr/share/applications/nord4-charge-full.desktop"
+# Platform services the daily runs: the firmware staging, the two DSPs, the
+# regulatory domain and GPU cap, the touch boost, the brightness restore, the
+# modem's rmtfs/tqftpserv, the watchdogs and the clock epoch.
+for s in nord4-firmware.sh nord4-adsp.sh nord4-cdsp.sh nord4-regdom.sh \
+         nord4-gpu-opp.sh nord4-touch-boost nord4-panel-brightness \
+         nord4-self-reboot.sh nord4-test-watchdog; do
+  install -Dm755 "bin/$s" "$destination/usr/bin/$s"
+done
+for u in nord4-firmware.service nord4-adsp.service nord4-cdsp.service \
+         nord4-regdom.service nord4-gpu-opp.service nord4-touch-boost.service \
+         nord4-panel-brightness.service nord4-rmtfs.service \
+         nord4-tqftpserv.service nord4-test-watchdog.service \
+         nord4-self-reboot.service nord4-clock-save.service; do
+  install -Dm644 "systemd/$u" "$destination/usr/lib/systemd/system/$u"
+done
+install -Dm644 systemd/nord4-clock.timer \
+  "$destination/usr/lib/systemd/system/nord4-clock.timer"
+install -Dm644 etc/systemd/system.conf.d/10-nord4-watchdog.conf \
+  "$destination/etc/systemd/system.conf.d/10-nord4-watchdog.conf"
+install -Dm644 etc/systemd/zram-generator.conf \
+  "$destination/etc/systemd/zram-generator.conf"
+install -Dm644 etc/nord4/wifi-country "$destination/etc/nord4/wifi-country"
+install -Dm644 etc/nord4/firmware-mounts-ok "$destination/etc/nord4/firmware-mounts-ok"
 install -d "$destination/etc/systemd/system/sysinit.target.wants"
 ln -sf /usr/lib/systemd/system/omamobile-storage-guard.service \
   "$destination/etc/systemd/system/sysinit.target.wants/omamobile-storage-guard.service"
@@ -46,6 +71,22 @@ ln -sf /usr/lib/systemd/system/omamobile-amp-bind.service \
   "$destination/etc/systemd/system/multi-user.target.wants/omamobile-amp-bind.service"
 ln -sf /usr/lib/systemd/system/charge-ceiling.service \
   "$destination/etc/systemd/system/multi-user.target.wants/charge-ceiling.service"
+ln -sf /usr/lib/systemd/system/nord4-firmware.service \
+  "$destination/etc/systemd/system/sysinit.target.wants/nord4-firmware.service"
+# The network clock is systemd-timesyncd, which the Omamobile root enables; this
+# package does not own the distro's symlink. The clock-epoch timer below keeps
+# the last time across a power loss without an RTC write (F0089).
+for u in nord4-adsp.service nord4-cdsp.service nord4-regdom.service \
+         nord4-gpu-opp.service nord4-touch-boost.service \
+         nord4-panel-brightness.service nord4-rmtfs.service \
+         nord4-tqftpserv.service nord4-test-watchdog.service \
+         nord4-self-reboot.service; do
+  ln -sf "/usr/lib/systemd/system/$u" \
+    "$destination/etc/systemd/system/multi-user.target.wants/$u"
+done
+install -d "$destination/etc/systemd/system/timers.target.wants"
+ln -sf /usr/lib/systemd/system/nord4-clock.timer \
+  "$destination/etc/systemd/system/timers.target.wants/nord4-clock.timer"
 install -Dm644 etc/NetworkManager/conf.d/10-nord4-scan.conf \
   "$destination/usr/lib/NetworkManager/conf.d/10-nord4-scan.conf"
 install -Dm644 "ucm2/conf.d/sm7675/OnePlus Nord 4.conf" \

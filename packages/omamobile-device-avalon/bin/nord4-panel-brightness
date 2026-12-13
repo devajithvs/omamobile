@@ -1,0 +1,36 @@
+#!/bin/sh
+# /usr/bin/nord4-panel-brightness — restore the release's panel brightness.
+#
+# The daily's unit waited for Phosh's gsd-power and wrote 1638 after it; Omarchy
+# has no gsd-power, so this port waits for the backlight node itself (bounded)
+# and writes the same release value. Hang-safe: a missing panel or a failed
+# write is logged and exits 0, so the unit can never block the boot.
+set -u
+
+DEV=${NORD4_BACKLIGHT:-/sys/class/backlight/ae94000.dsi.0}
+TARGET=${NORD4_BRIGHTNESS:-1638}
+WAIT_S=${NORD4_BRIGHTNESS_WAIT:-60}
+
+log() {
+	{ printf '%s\n' "nord4: panel-brightness: $*" > /dev/kmsg; } 2>/dev/null
+	printf '%s\n' "nord4: panel-brightness: $*"
+}
+
+i=0
+while [ ! -w "$DEV/brightness" ] && [ "$i" -lt "$WAIT_S" ]; do
+	i=$((i + 1))
+	sleep 1
+done
+if [ ! -w "$DEV/brightness" ]; then
+	log "$DEV/brightness is absent or read-only after ${WAIT_S}s"
+	exit 0
+fi
+
+# The session starts around multi-user; give it a moment before the write.
+sleep 5
+if printf '%s\n' "$TARGET" > "$DEV/brightness" 2>/dev/null; then
+	log "wrote $TARGET to $DEV/brightness (readback $(cat "$DEV/brightness" 2>/dev/null))"
+else
+	log "writing $TARGET to $DEV/brightness failed"
+fi
+exit 0

@@ -1,0 +1,23 @@
+[Unit]
+Description=Remote filesystem server for the modem's NV/EFS (read-only shadow)
+Documentation=file:///usr/local/sbin/rmtfs-nvbk
+# rmtfs -s is what starts the modem: the MPSS remoteproc's auto_boot is false
+# (F0523), so the first storage request is the boot trigger. The -r mode is the
+# read-only shadow: the modem's NV/EFS partitions are served without a write.
+# tqftpserv first: `-s` starts the modem here, and the modem's first MCFG fetch
+# is a TFTP request (F0557). The binary is the daily's own build and is not
+# shipped by this package; the unit is skipped when it is absent.
+After=qrtr-ns.service nord4-tqftpserv.service
+Wants=qrtr-ns.service nord4-tqftpserv.service
+Before=ModemManager.service
+ConditionPathExists=/usr/local/sbin/rmtfs-nvbk
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/rmtfs-nvbk -r -P -s -v
+# Never restarted: stopping rmtfs takes the modem's storage server away and the
+# session is lost (F0530 section 6). A dead rmtfs means the modem is down.
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

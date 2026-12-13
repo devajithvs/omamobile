@@ -1,0 +1,15 @@
+[Unit]
+Description=Touch boost: CPU/GPU frequency floors around a touch (F0572/F0573)
+Documentation=file:///usr/bin/nord4-touch-boost
+# It scans /dev/input for the Synaptics S3910 node and needs no shell unit; a
+# missing node or a failed write is logged and retried by the service restart.
+After=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/nord4-touch-boost
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

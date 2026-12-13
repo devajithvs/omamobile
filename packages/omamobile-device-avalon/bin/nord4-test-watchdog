@@ -1,0 +1,59 @@
+#!/bin/bash
+# nord4-test-watchdog — the test image's userspace liveness watchdog (Entry 88, F0680).
+#
+# Runs only when the cmdline carries a nord4.test_id marker (the unit's condition), i.e. only
+# on a RAM-booted test image, which uses this daily rootfs. It takes the Gunyah hardware
+# watchdog (/dev/watchdog0) from PID 1 and feeds it only while sshd answers its banner on
+# loopback. After 3 consecutive probe failures it closes the device without the magic 'V' and
+# writes 'b' to /proc/sysrq-trigger: emergency_restart() runs in the kernel, so no new process
+# has to be exec'd (F0680's wedge hung exec). The close keeps the armed 30 s vWDT as a second
+# backstop, but F0683 showed it did not bite a live AP, so it is not relied on. The restart
+# boots the flashed slot, boot_b = the daily (ADR-0014). systemd's own feed cannot do this: it
+# tracks PID 1's event loop, not sshd.
+set -u
+DEV=/dev/watchdog0
+PING=10          # seconds between pings (the watchdog timeout is 30-32 s)
+FAILS=3          # consecutive probe failures before the feed stops
+GRACE=180        # seconds an sshd that never answered counts as failed
+MGR=org.freedesktop.systemd1.Manager
+
+log() { local m="nord4-test-watchdog: $*"; printf '%s\n' "$m" >/dev/kmsg 2>/dev/null || true; printf '%s\n' "$m"; }
+takeover() { busctl set-property org.freedesktop.systemd1 /org/freedesktop/systemd1 "$MGR" RuntimeWatchdogUSec t "$1"; }
+
+probe() {
+    local line
+    { exec 3<>/dev/tcp/127.0.0.1/22; } 2>/dev/null || return 1
+    IFS= read -r -t 4 line <&3
+    exec 3<&- 3>&-
+    [[ $line == SSH-2.0* ]]
+}
+
+# PID 1 armed the same device at 30 s at boot; take it. If that fails, keep PID 1's feed.
+if takeover 0; then handover=1; else handover=0; log "could not take the watchdog from PID 1"; fi
+if ! exec 9>"$DEV"; then
+    log "cannot open $DEV"
+    [ "$handover" = 1 ] && takeover 30000000     # give the device back to PID 1
+    exit 1
+fi
+printf 'x' >&9 || { log "first ping failed"; exit 1; }
+log "armed $DEV; ping ${PING}s; probe 127.0.0.1:22; stop after ${FAILS} failures"
+
+seen=0; fails=0; start=$SECONDS
+while :; do
+    if probe; then
+        [ "$seen" = 1 ] || log "sshd answers; feeding"
+        seen=1; fails=0
+    elif [ "$seen" = 1 ]; then
+        fails=$((fails + 1)); log "sshd probe failed ($fails/$FAILS)"
+    elif [ $((SECONDS - start)) -ge "$GRACE" ]; then
+        fails=$FAILS; log "sshd never answered in ${GRACE}s"
+    fi
+    if [ "$fails" -ge "$FAILS" ]; then
+        log "stopping the feed; emergency restart (sysrq-b)"
+        exec 9>&-            # no magic close: the vWDT stays armed as the backstop
+        echo b > /proc/sysrq-trigger || log "sysrq-b write failed; the vWDT is the only backstop"
+        exec sleep infinity
+    fi
+    printf 'x' >&9 || { log "ping failed"; exit 1; }
+    sleep "$PING"
+done

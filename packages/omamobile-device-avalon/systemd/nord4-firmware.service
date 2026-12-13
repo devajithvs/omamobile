@@ -1,0 +1,19 @@
+[Unit]
+Description=Stage the firmware the kernel loads from the phone's own partitions
+Documentation=file:///usr/bin/nord4-firmware.sh
+# The image carries no firmware: the ADSP, CDSP, modem, IPA and WPSS blobs come
+# from the phone's modem partition and the BT patches from its bluetooth
+# partition, mounted read-only. Before udev's coldplug, so ath11k_pci, btqca and
+# msm find them. The read-only mount is approved by the package's
+# /etc/nord4/firmware-mounts-ok; no partition is written.
+DefaultDependencies=no
+After=local-fs-pre.target
+Before=sysinit.target systemd-udev-trigger.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/nord4-firmware.sh
+
+[Install]
+WantedBy=sysinit.target

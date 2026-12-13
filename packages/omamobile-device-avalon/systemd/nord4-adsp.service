@@ -1,0 +1,19 @@
+[Unit]
+Description=Start the ADSP the kernel probes before the root filesystem is mounted
+Documentation=file:///usr/bin/nord4-adsp.sh
+# adsp2.mdt is staged from the phone's own partitions after local-fs, so the
+# kernel's init-time autoboot of the remoteproc fails with -ENOENT (F0083).
+# Starting it here gives the charge ceiling its battmgr control at every boot
+# and starts the modem's protection domain. A failed start is logged and the
+# unit stays successful: the ceiling retries by itself.
+After=local-fs.target nord4-firmware.service
+Wants=nord4-firmware.service
+Before=charge-ceiling.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=-/usr/bin/nord4-adsp.sh
+
+[Install]
+WantedBy=multi-user.target

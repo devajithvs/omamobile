@@ -1,0 +1,12 @@
+[Unit]
+Description=Restore the release's panel brightness after the root is up
+Documentation=file:///usr/bin/nord4-panel-brightness
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/nord4-panel-brightness
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

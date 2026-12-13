@@ -1,0 +1,17 @@
+[Unit]
+Description=Nord4 test-image liveness watchdog (Entry 88, F0680)
+Documentation=file:///usr/bin/nord4-test-watchdog
+# Only a RAM-booted test image carries nord4.test_id; on an installed daily this
+# unit is inactive. It takes the hardware watchdog from PID 1 and restarts the
+# AP when sshd stops answering, so a test boot cannot hang without a reset.
+ConditionKernelCommandLine=nord4.test_id
+After=dbus.socket
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/nord4-test-watchdog
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

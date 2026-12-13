@@ -1,0 +1,20 @@
+[Unit]
+Description=TFTP server for the modem's firmware directory
+Documentation=file:///usr/local/sbin/tqftpserv
+# v1.1.1 serves /readonly/firmware/image/modem_pr/... from /lib/firmware; it
+# must listen before rmtfs' `-s` starts the modem (F0526, F0557). The binary is
+# the daily's own build and is not shipped by this package; the unit is skipped
+# when it is absent.
+After=qrtr-ns.service
+Wants=qrtr-ns.service
+Before=nord4-rmtfs.service
+ConditionPathExists=/usr/local/sbin/tqftpserv
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/tqftpserv -d
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,14 @@
+[Unit]
+Description=Wi-Fi regulatory domain from /etc/nord4/wifi-country
+Documentation=file:///usr/bin/nord4-regdom.sh
+After=network-pre.target
+Before=NetworkManager.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/bin/nord4-regdom.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

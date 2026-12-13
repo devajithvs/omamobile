@@ -1,0 +1,15 @@
+[Unit]
+Description=Cap the Adreno devfreq at 950 MHz, the top OPP this rail reaches (F0152)
+Documentation=file:///usr/bin/nord4-gpu-opp.sh
+# The GPU's devfreq device is published before multi-user; the script retries
+# the node for 30 s in case it is late. A missing node is logged and the unit
+# stays successful so the boot is never held.
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=-/usr/bin/nord4-gpu-opp.sh
+
+[Install]
+WantedBy=multi-user.target

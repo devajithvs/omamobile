@@ -1,0 +1,17 @@
+[Unit]
+Description=Start the CDSP the kernel probes before the root filesystem is mounted
+Documentation=file:///usr/bin/nord4-cdsp.sh
+# cdsp.mdt is staged from the phone's own partitions after local-fs, so the
+# kernel's init-time autoboot of the remoteproc fails with -ENOENT (F0131).
+# Starting it here gives the NPU path its /dev/fastrpc-cdsp at every boot. A
+# failed start is logged and the unit stays successful.
+After=local-fs.target nord4-firmware.service
+Wants=nord4-firmware.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=-/usr/bin/nord4-cdsp.sh
+
+[Install]
+WantedBy=multi-user.target

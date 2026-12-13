@@ -1,0 +1,14 @@
+[Unit]
+Description=Self-reboot: an unattended image ends by itself when that is armed
+Documentation=file:///usr/bin/nord4-self-reboot.sh
+# Inert unless /etc/nord4/auto-reboot-seconds exists. The package never installs
+# that file, so an installed daily runs for as long as its owner leaves it; a
+# test root can arm a timed return by writing it.
+After=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=-/usr/bin/nord4-self-reboot.sh
+
+[Install]
+WantedBy=multi-user.target

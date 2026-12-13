@@ -81,8 +81,10 @@ grep -qx 'TARGET=85' "$tmp/root/usr/bin/nord4-charge-full" \
   || fail "the going-out target is 85"
 grep -q 'charge-target' "$tmp/root/usr/bin/nord4-charge-full" \
   || fail "the one-shot command writes the target file"
-[[ $(grep -rl 'charge_behaviour' "$tmp/root" | wc -l) -eq 1 ]] \
+[[ $(grep -rl '> "$CTRL"' "$tmp/root" | wc -l) -eq 1 ]] \
   || fail "only the supervisor writes charge_behaviour"
+grep -qF 'v=$(cat "$ctrl"' "$tmp/root/usr/bin/nord4-adsp.sh" \
+  || fail "the ADSP unit only reads the battmgr control"
 [[ -f $tmp/root/usr/lib/systemd/system/charge-ceiling.service ]] \
   || fail "charge-ceiling.service is installed"
 grep -qx 'ExecStart=/usr/bin/avalon_charge_ceiling.sh' \
@@ -114,6 +116,98 @@ if command -v desktop-file-validate >/dev/null 2>&1; then
 fi
 pass "the charge ceiling and its 85% launcher target are installed, enabled and single-writer"
 
+# The platform services the daily runs: firmware staging, the two DSPs, the
+# regulatory domain, the GPU cap, the touch boost, the brightness restore, the
+# modem's rmtfs/tqftpserv, the watchdogs and the clock epoch. Every oneshot
+# keeps its unit successful on a missing device so none can hold the boot.
+for s in nord4-firmware.sh nord4-adsp.sh nord4-cdsp.sh nord4-regdom.sh \
+         nord4-gpu-opp.sh nord4-panel-brightness nord4-self-reboot.sh; do
+  [[ -x $tmp/root/usr/bin/$s ]] || fail "$s is installed and executable"
+  sh -n "$tmp/root/usr/bin/$s" || fail "$s parses"
+done
+[[ -x $tmp/root/usr/bin/nord4-touch-boost ]] || fail "the touch boost is installed"
+python3 -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' \
+  "$tmp/root/usr/bin/nord4-touch-boost" || fail "the touch boost parses"
+[[ -x $tmp/root/usr/bin/nord4-test-watchdog ]] || fail "the test watchdog is installed"
+bash -n "$tmp/root/usr/bin/nord4-test-watchdog" || fail "the test watchdog parses"
+
+fwu=$tmp/root/usr/lib/systemd/system/nord4-firmware.service
+grep -q 'ExecStart=/usr/bin/nord4-firmware.sh' "$fwu" || fail "the firmware unit runs the script"
+grep -q '^Before=sysinit.target' "$fwu" || fail "firmware runs before sysinit"
+grep -q 'mount -o ro' "$tmp/root/usr/bin/nord4-firmware.sh" \
+  || fail "the firmware staging mounts read-only"
+grep -q 'firmware-mounts-ok' "$tmp/root/usr/bin/nord4-firmware.sh" \
+  || fail "the firmware staging keeps its approval gate"
+[[ -f $tmp/root/etc/nord4/firmware-mounts-ok ]] || fail "the read-only mount is approved"
+[[ $(readlink "$tmp/root/etc/systemd/system/sysinit.target.wants/nord4-firmware.service") \
+   == /usr/lib/systemd/system/nord4-firmware.service ]] \
+  || fail "the firmware staging is wanted by sysinit.target"
+
+for u in nord4-adsp.service nord4-cdsp.service nord4-regdom.service \
+         nord4-gpu-opp.service nord4-touch-boost.service \
+         nord4-panel-brightness.service nord4-rmtfs.service \
+         nord4-tqftpserv.service nord4-test-watchdog.service \
+         nord4-self-reboot.service; do
+  [[ -f $tmp/root/usr/lib/systemd/system/$u ]] || fail "$u is installed"
+  [[ $(readlink "$tmp/root/etc/systemd/system/multi-user.target.wants/$u") \
+     == /usr/lib/systemd/system/$u ]] || fail "$u is wanted by multi-user.target"
+done
+grep -q '^Before=charge-ceiling.service' \
+  "$tmp/root/usr/lib/systemd/system/nord4-adsp.service" \
+  || fail "the ADSP starts before the charge ceiling"
+grep -qx 'Wants=nord4-adsp.service' \
+  "$tmp/root/usr/lib/systemd/system/charge-ceiling.service" \
+  || fail "the charge ceiling wants the ADSP"
+for u in nord4-adsp.service nord4-cdsp.service nord4-gpu-opp.service nord4-regdom.service; do
+  grep -q '^ExecStart=-/usr/bin/' "$tmp/root/usr/lib/systemd/system/$u" \
+    || fail "$u keeps a missing device from failing the boot"
+done
+grep -q 'ConditionPathExists=/usr/local/sbin/rmtfs-nvbk' \
+  "$tmp/root/usr/lib/systemd/system/nord4-rmtfs.service" \
+  || fail "rmtfs is skipped when its binary is absent"
+grep -q 'ExecStart=/usr/local/sbin/rmtfs-nvbk -r -P -s -v' \
+  "$tmp/root/usr/lib/systemd/system/nord4-rmtfs.service" \
+  || fail "rmtfs serves the read-only NV shadow"
+grep -qx 'Restart=no' "$tmp/root/usr/lib/systemd/system/nord4-rmtfs.service" \
+  || fail "rmtfs is never restarted on a live modem"
+grep -q 'ConditionPathExists=/usr/local/sbin/tqftpserv' \
+  "$tmp/root/usr/lib/systemd/system/nord4-tqftpserv.service" \
+  || fail "tqftpserv is skipped when its binary is absent"
+grep -q '/etc/nord4/wifi-country' "$tmp/root/usr/bin/nord4-regdom.sh" \
+  || fail "the regdom reads the country file"
+grep -qx 'IN' "$tmp/root/etc/nord4/wifi-country" || fail "the country is installed"
+grep -q 'MAX=950000000' "$tmp/root/usr/bin/nord4-gpu-opp.sh" \
+  || fail "the GPU cap is 950 MHz"
+grep -q 'S3910' "$tmp/root/usr/bin/nord4-touch-boost" \
+  || fail "the touch boost targets the S3910"
+grep -q 'BTN_TOUCH' "$tmp/root/usr/bin/nord4-touch-boost" \
+  || fail "the touch boost follows BTN_TOUCH"
+grep -q '1638' "$tmp/root/usr/bin/nord4-panel-brightness" \
+  || fail "the brightness restore writes the release value"
+grep -qx 'RuntimeWatchdogSec=30s' \
+  "$tmp/root/etc/systemd/system.conf.d/10-nord4-watchdog.conf" \
+  || fail "systemd owns the hardware watchdog"
+grep -q 'ConditionKernelCommandLine=nord4.test_id' \
+  "$tmp/root/usr/lib/systemd/system/nord4-test-watchdog.service" \
+  || fail "the liveness watchdog is test-boot only"
+grep -q 'auto-reboot-seconds' "$tmp/root/usr/bin/nord4-self-reboot.sh" \
+  || fail "the self-reboot is armed by its file"
+[[ ! -e $tmp/root/etc/nord4/auto-reboot-seconds ]] \
+  || fail "an installed daily is not armed to self-reboot"
+[[ -f $tmp/root/usr/lib/systemd/system/nord4-clock-save.service ]] \
+  || fail "the clock epoch unit is installed"
+[[ $(readlink "$tmp/root/etc/systemd/system/timers.target.wants/nord4-clock.timer") \
+   == /usr/lib/systemd/system/nord4-clock.timer ]] \
+  || fail "the clock epoch timer is enabled"
+[[ ! -e $tmp/root/etc/systemd/system/sysinit.target.wants/systemd-timesyncd.service ]] \
+  || fail "the package does not own the distro's timesyncd symlink"
+grep -qx '\[zram0\]' "$tmp/root/etc/systemd/zram-generator.conf" \
+  || fail "the zram config is installed"
+grep -qx 'compression-algorithm = zstd' "$tmp/root/etc/systemd/zram-generator.conf" \
+  || fail "zram uses zstd"
+[[ ! -e $tmp/root/usr/lib/firmware ]] || fail "the package ships no firmware"
+pass "the platform units, the read-only firmware staging and the watchdogs are installed and enabled"
+
 # A package that runs at boot needs a hang marker and a safe failure
 # The boot-time units above are hang-safe (CONTRIBUTING.md section 6.3): each
 # logs a refusal and exits 0 when its hardware is absent; this networkd file
@@ -125,8 +219,8 @@ grep -qx 'ConfigureWithoutCarrier=yes' "$tmp/root/usr/lib/systemd/network/20-usb
   || fail "usb0 is configured without carrier"
 grep -qx 'Address=172.16.43.1/24' "$tmp/root/usr/lib/systemd/network/20-usb0.network" \
   || fail "usb0 is the test link's 172.16.43.1/24"
-[[ $(find "$tmp/root/usr/lib/systemd" -type f | wc -l) -eq 6 ]] \
-  || fail "the package stages one networkd file and five units"
+[[ $(find "$tmp/root/usr/lib/systemd/system" -type f | wc -l) -eq 18 ]] \
+  || fail "the package stages one networkd file and eighteen units"
 [[ ! -e $tmp/root/usr/lib/omamobile ]] || fail "the package stages no boot files"
 # The UCM the S2 audio work needs, and the scan-MAC policy the Wi-Fi path needs.
 cmp -s "ucm2/conf.d/sm7675/OnePlus Nord 4.conf" \

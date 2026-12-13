@@ -1,0 +1,11 @@
+[Unit]
+Description=Keep the boot clock epoch current (the PMK8550 RTC refuses AP writes)
+
+[Timer]
+Unit=nord4-clock-save.service
+OnBootSec=30s
+OnUnitActiveSec=60s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

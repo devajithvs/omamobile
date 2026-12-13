@@ -1,0 +1,15 @@
+[Unit]
+Description=Record the current time as the boot clock epoch (the PMK8550 RTC refuses AP writes)
+DefaultDependencies=no
+After=local-fs.target
+
+[Service]
+Type=oneshot
+# PID 1 sets the clock at boot from the mtime of /usr/lib/clock-epoch (systemd
+# 255) or from the newest of that file and /var/lib/systemd/timesync/clock
+# (259+), before any unit starts. The kernel has read the RTC (1970) and PID 1
+# replaces that value with these mtimes, so no load step is needed. Touching the
+# files every minute keeps them current even if the phone loses power; the
+# unit writes no data beyond the inode timestamps. F0089: the PMK8550 RTC write
+# is denied by the SPMI arbiter.
+ExecStart=/bin/sh -c '/bin/mkdir -p /var/lib/systemd/timesync && /usr/bin/touch /usr/lib/clock-epoch /var/lib/systemd/timesync/clock'

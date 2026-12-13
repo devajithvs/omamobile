@@ -7,10 +7,10 @@ pkgdesc="Omamobile support for the OnePlus Nord 4 (avalon): the device descripto
 arch=(aarch64)
 url="https://github.com/devajithvs/nord4_mainline"
 license=(MIT)
-depends=(bash systemd polkit)
+depends=(bash systemd polkit python iw zram-generator util-linux)
 provides=(omamobile-device)
 conflicts=(omamobile-device)
-backup=(etc/pacman.d/omamobile-mirrorlist)
+backup=(etc/pacman.d/omamobile-mirrorlist etc/nord4/wifi-country etc/systemd/system.conf.d/10-nord4-watchdog.conf etc/systemd/zram-generator.conf)
 install=omamobile-device-avalon.install
 
 # The descriptor is data, not code: read it with bin/omamobile's rules.
