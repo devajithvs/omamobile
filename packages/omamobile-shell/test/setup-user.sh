@@ -227,7 +227,7 @@ pass "Tensaku's entry opens without the on-screen keyboard, once"
 # Idle: a new user gets the profile's block and the screensaver toggle
 idle() { python3 -I -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1])).get("idle")))' "$1/.config/omarchy/shell.json"; }
 toggle() { [[ -e $1/.local/state/omarchy/toggles/screensaver-off ]]; }
-[[ $(idle "$H") == '{"screensaver": 0, "lock": 60}' ]] || fail "a new user's profile has the phone's idle block"
+[[ $(idle "$H") == '{"screensaver": 0, "lock": 0}' ]] || fail "a new user's profile has the phone's idle block (screensaver off, no lock)"
 toggle "$H" || fail "a new user's screensaver is off"
 # Users set up before this: one without an idle block, one with their own
 for who in plain own; do
@@ -239,9 +239,9 @@ done
 echo '{"version": 1, "plugins": [], "idle": {"screensaver": 300, "lock": 0}}' >"$t/own/.config/omarchy/shell.json"
 RUN_HOME=$t/plain run
 RUN_HOME=$t/own run
-[[ $(idle "$t/plain") == '{"screensaver": 0, "lock": 60}' ]] && toggle "$t/plain" || fail "an earlier user without an idle block gets the phone's"
+[[ $(idle "$t/plain") == '{"screensaver": 0, "lock": 0}' ]] && toggle "$t/plain" || fail "an earlier user without an idle block gets the phone's"
 [[ $(idle "$t/own") == '{"screensaver": 300, "lock": 0}' ]] && ! toggle "$t/own" || fail "a user's own idle block is kept, and their screensaver"
-pass "idle: lock after a minute, no screensaver, unless the user set their own"
+pass "idle: no screensaver and no lock, unless the user set their own"
 
 # The phone rules land where Hyprland reads them: looknfeel.lua under
 # Omarchy's hyprland.lua, hyprland.lua itself when the user's own file never

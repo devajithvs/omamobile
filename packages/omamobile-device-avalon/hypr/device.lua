@@ -1,0 +1,15 @@
+-- SPDX-License-Identifier: MIT
+-- Avalon's Hyprland session defaults, loaded last by the phone rules
+-- (/usr/share/omamobile/shell/hypr/phone.lua). The panel is DSI-1 only.
+--
+-- Touch: bind the touchscreen to that one output explicitly. With the
+-- default "auto" mapping, the session on 2026-12-13 received the kernel's
+-- touch events but no tap reached the UI until the session was restarted
+-- (F0771); a named output removes that dependency.
+--
+-- Scale: Hyprland 0.57 accepts a monitor scale only when it divides both
+-- panel dimensions (1240x2772 has 1, 2 and 4), and rejects the phone
+-- profile's 3 with its error overlay, falling back to 2. nord4-seed-owner
+-- corrects the seeded 3 to 2, so the rule in the user's monitors.lua is
+-- already valid here; a user who picks 1 or 4 keeps it.
+hl.config({ input = { touchdevice = { output = "DSI-1" } } })

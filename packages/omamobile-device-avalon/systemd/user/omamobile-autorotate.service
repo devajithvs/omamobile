@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT
+# Rotate the Hyprland screen and touch input with the phone (user service),
+# enabled for every user by a vendor wants link. The Avalon port ships its
+# own copy of omamobile-sensors' rotator: the upstream package's proxy is the
+# Google AoC one, but the rotator only talks to iio-sensor-proxy's D-Bus
+# interface, which omamobile-sensor-ssc serves (F0757). Started from the
+# graphical session so the proxy accepts the accelerometer claim.
+[Unit]
+Description=Rotate the screen with the phone
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Environment=OMARCHY_PATH=/usr/share/omarchy
+ExecStart=/usr/bin/omamobile-autorotate
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,20 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Seed a safe speaker level once per user: 0.30, the brief's default and well
+# under the 0.40 ceiling. F0756 measured the speaker path at 10 % FE
+# (-30 dBFS) as the known-good loopback level; a fresh WirePlumber state
+# otherwise starts at the sink's own maximum. The marker keeps a level the
+# owner chose later; only a user without one is seeded.
+set -euo pipefail
+state=${XDG_STATE_HOME:-$HOME/.local/state}
+marker=$state/omamobile/volume-default-seeded
+[[ -e $marker ]] && exit 0
+# The sink exists once PipeWire and the UCM profile are up.
+for _ in $(seq 1 40); do
+  if wpctl get-volume @DEFAULT_AUDIO_SINK@ >/dev/null 2>&1; then
+    wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.30 && break
+  fi
+  sleep 0.25
+done
+mkdir -p "$state/omamobile"
+: > "$marker"

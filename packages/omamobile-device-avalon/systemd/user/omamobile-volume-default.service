@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+# Seed the speaker volume once, before the owner changes it (user service,
+# enabled by a vendor wants link). See /usr/bin/omamobile-volume-default.
+[Unit]
+Description=Omamobile: seed a safe speaker volume
+After=pipewire.service wireplumber.service
+PartOf=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/omamobile-volume-default
+
+[Install]
+WantedBy=graphical-session.target
