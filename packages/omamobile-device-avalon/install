@@ -22,6 +22,7 @@ install -Dm644 etc/omamobile-mirrorlist "$destination/etc/pacman.d/omamobile-mir
 install -Dm644 vendor/systemd/network/20-usb0.network \
   "$destination/usr/lib/systemd/network/20-usb0.network"
 install -Dm755 bin/omamobile-storage-guard "$destination/usr/bin/omamobile-storage-guard"
+install -Dm755 bin/nord4-board-2.py "$destination/usr/bin/nord4-board-2.py"
 install -Dm755 bin/omamobile-wifi-bind "$destination/usr/bin/omamobile-wifi-bind"
 install -Dm755 bin/omamobile-amp-bind "$destination/usr/bin/omamobile-amp-bind"
 install -Dm644 systemd/omamobile-storage-guard.service \

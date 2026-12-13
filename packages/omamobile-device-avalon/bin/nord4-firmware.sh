@@ -4,11 +4,14 @@
 # The image carries no firmware (ADR-0022 point 7, Entry 73): every blob comes from
 #   - the phone's modem partition (vfat, read-only): the ADSP, CDSP, modem and IPA images,
 #     the WPSS bundle (qca6750/wpss.*), the modem's mcfg/so tree and its QDB (F0039, F0040);
+#   - the phone's modem partition, qca6750: the WCN6750 board data (bdwlan.e0f wrapper,
+#     bdwlan.b0a region blob and regdb.bin), which nord4-board-2.py assembles into
+#     board-2.bin inside the installed generic container (F0162, F0187);
 #   - the phone's bluetooth partition (vfat, read-only): the BT patch files under image/
 #     (msbtfw12.*, msnv12.bin), copied to /lib/firmware/qca/ where btqca asks for them (F0140);
 #   - the flash-time layer at /usr/lib/firmware: the blobs no readable partition holds
-#     (the Adreno qcom/ tree, the WCN6750 board file, the amp calibration), applied by
-#     image/tools/apply-layer.sh outside the image hash.
+#     (the Adreno qcom/ tree, the amp calibration), applied by image/tools/apply-layer.sh
+#     outside the image hash.
 # Nothing is committed, copied into the image or sent anywhere.
 #
 # Mounting any UFS filesystem is owner-gated (standing orders 2026-11-14): the partition
@@ -93,6 +96,7 @@ copy_modem_tree() {
 			name=${f##*/}
 			current "qca6750/$name" "$f" || { copy_one "$f" "qca6750/$name" && n=$((n + 1)); }
 		done
+		build_board "$mnt/image/qca6750"
 	fi
 	# The modem's service tree: so/ is the short-name set tqftpserv serves; mcfg is the
 	# carrier configuration the modem reads on every attach. Both are large, so the
@@ -117,6 +121,34 @@ copy_bluetooth_tree() {
 		current "qca/$name" "$f" || { copy_one "$f" "qca/$name" && n=$((n + 1)); }
 	done
 	log "bluetooth: $n new file(s) staged in qca/"
+}
+
+# The generic board-2.bin an image ships hears no 5 GHz on this unit: the firmware
+# reports board_id 0xff and needs the phone's own region blob and regdb inside the
+# ath11k container (F0162). Assemble it from the read-only modem partition; the
+# installed file supplies only the container's IE framing. A missing input leaves
+# the generic file in place, so 2.4 GHz Wi-Fi still starts.
+build_board() { # QCA6750_DIR
+	src=$1
+	builder=/usr/bin/nord4-board-2.py
+	elf=$src/bdwlan.e0f
+	raw=$src/bdwlan.b0a
+	regdb=$src/regdb.bin
+	for f in "$builder" "$elf" "$raw" "$regdb"; do
+		[ -e "$f" ] || { log "board: $f missing; the generic board file stays"; return 0; }
+	done
+	board=$DEST/ath11k/WCN6750/hw1.0/board-2.bin
+	[ -f "$board" ] || { log "board: no installed container at $board; generic stays"; return 0; }
+	out=/run/nord4-board-2.bin
+	run python3 -I "$builder" "$board" "$elf" "$raw" "$regdb" "$out" 2>/dev/null ||
+		{ log "board: assembly failed; the generic board file stays"; run rm -f "$out"; return 1; }
+	if cmp -s "$out" "$board"; then
+		log "board: the phone's own container is already installed"
+	else
+		run cp -f "$out" "$board" || { log "board: install failed; generic stays"; run rm -f "$out"; return 1; }
+		log "board: installed the phone's own container ($(sha256sum "$board" | cut -c1-12))"
+	fi
+	run rm -f "$out"
 }
 
 MOUNT_POINT=
@@ -154,7 +186,7 @@ main() {
 	if [ ! -e "$APPROVAL" ]; then
 		if [ "$DRY" = 1 ]; then
 			log "plan: approval absent; with $APPROVAL would mount modem$slot and bluetooth$slot read-only"
-			log "plan: modem$slot image/{qca6750/wpss.*,adsp2*,cdsp*,modem*,ipa_fws*,*.jsn} -> $DEST"
+			log "plan: modem$slot image/{qca6750/wpss.*,bdwlan.e0f,bdwlan.b0a,regdb.bin,adsp2*,cdsp*,modem*,ipa_fws*,*.jsn} -> $DEST"
 			log "plan: modem$slot image/{modem_pr/so,modem_pr/mcfg,palawan} -> $DEST"
 			log "plan: bluetooth$slot image/ms* -> $DEST/qca/"
 			exit 0

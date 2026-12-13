@@ -120,4 +120,7 @@ msnv12_eu.bin	qca/msnv12_eu.bin	9a9efd6f10e62f1f4757cd0adc8a59bfd54734b0ddd61f0f
 msnv12_in.bin	qca/msnv12_in.bin	733e3fc6bb740cb7b0a5df3524238d0a2d82d7230cef8c2fd6efd596098d23c9
 tfa98xx.cnt	tfa98xx.cnt	64e88308f354089c475b1878b2e05e4dc777632c0ac06e5851ed69f1782aeefb
 OnePlus Nord 4-tplg.bin	qcom/sm7675/OnePlus Nord 4-tplg.bin	102b9781943bc647eb532dd6ab2d2d8a451320be59b54d97366ded24b4d6709a
+# The generic container this entry names is the install-time fallback; the
+# first boot replaces it with the phone's own blob (bdwlan.e0f + bdwlan.b0a +
+# regdb.bin, F0162/F0187) assembled by nord4-board-2.py. No firmware ships.
 board-2.bin	ath11k/WCN6750/hw1.0/board-2.bin	a15836959705fd8ff17d94ca5da30b0d45973f3f9e54038a48c9f6e518668389

@@ -191,7 +191,7 @@ grep -q 'ConditionPathExists=/usr/local/sbin/tqftpserv' \
   || fail "tqftpserv is skipped when its binary is absent"
 grep -q '/etc/nord4/wifi-country' "$tmp/root/usr/bin/nord4-regdom.sh" \
   || fail "the regdom reads the country file"
-grep -qx 'IN' "$tmp/root/etc/nord4/wifi-country" || fail "the country is installed"
+grep -qx 'GB' "$tmp/root/etc/nord4/wifi-country" || fail "the country is installed"
 grep -q 'MAX=950000000' "$tmp/root/usr/bin/nord4-gpu-opp.sh" \
   || fail "the GPU cap is 950 MHz"
 grep -q 'S3910' "$tmp/root/usr/bin/nord4-touch-boost" \
@@ -365,6 +365,18 @@ bash -n "$tmp/root/usr/lib/nord4/nord4-modem-provision.sh" || fail "the provisio
 grep -qx 'ExecStart=/usr/lib/nord4/nord4-modem-provision.sh' \
   "$tmp/root/usr/lib/systemd/system/nord4-modem-provision.service" \
   || fail "the provisioning unit runs the installed script"
+# The phone's own WCN6750 board data is assembled at first boot from the
+# read-only modem partition (F0162/F0187), never shipped.
+[[ -x $tmp/root/usr/bin/nord4-board-2.py ]] || fail "the board assembler is installed"
+python3 -I -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' \
+  "$tmp/root/usr/bin/nord4-board-2.py" || fail "the board assembler parses"
+bash -n "$tmp/root/usr/bin/nord4-firmware.sh" || fail "the firmware stager parses"
+grep -q 'nord4-board-2.py' "$tmp/root/usr/bin/nord4-firmware.sh" \
+  || fail "the firmware stager assembles the phone's board file"
+for f in bdwlan.e0f bdwlan.b0a regdb.bin; do
+  grep -q "$f" "$tmp/root/usr/bin/nord4-firmware.sh" \
+    || fail "the firmware stager reads the phone's $f"
+done
 s2=$tmp/root/usr/share/omamobile/device-avalon/s2-firmware.tsv
 [[ -f $s2 ]] || fail "the S2 firmware manifest is installed"
 [[ $(grep -vc '^#' "$s2") -eq 112 ]] || fail "the S2 manifest lists the 112 staged files"
