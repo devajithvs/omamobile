@@ -1,0 +1,111 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Show or hide the under-display fingerprint bright spot on the installed
+# Hyprland session (Entry 48, F0778 §6, F0777): a white disk over the sensor
+# with the panel on and its backlight at max, so the fingerprint capture is
+# not too dark to enrol.
+#
+#   nord4-fp-spot on     panel on, backlight max, disk up, idle inhibited
+#   nord4-fp-spot off    disk down, backlight restored, panel off
+#
+# The spot's position and size live in share/omamobile/fp-spot/shell.qml next
+# to this command's package copy. Only the running seat session's compositor
+# is touched; no DRM/backlight register is poked by hand.
+set -euo pipefail
+
+QML=/usr/share/omamobile/fp-spot/shell.qml
+BL=/sys/class/backlight/ae94000.dsi.0
+STATE=${XDG_RUNTIME_DIR:-/run/user/1000}/nord4-fp-spot
+LOG=/tmp/nord4-fp-spot.log
+
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/1000}
+export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+if [[ -z ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
+  # The live instance, not every socket left in the directory: an sddm
+  # restart leaves the old one behind.
+  HYPRLAND_INSTANCE_SIGNATURE=$(
+    tr '\0' '\n' < "/proc/$(pgrep -n Hyprland 2>/dev/null)/environ" 2>/dev/null |
+      sed -n 's/^HYPRLAND_INSTANCE_SIGNATURE=//p')
+  [[ -n $HYPRLAND_INSTANCE_SIGNATURE ]] || \
+    HYPRLAND_INSTANCE_SIGNATURE=$(ls -t "$XDG_RUNTIME_DIR"/hypr 2>/dev/null | head -1)
+  export HYPRLAND_INSTANCE_SIGNATURE
+fi
+
+die() { echo "nord4-fp-spot: $*" >&2; exit 1; }
+
+# Hyprland 0.57's dpms dispatcher toggles (F0774): dispatch only from the
+# other state, and read the real state back from the connector.
+dpms_on() {
+  [[ $(cat /sys/class/drm/card1-DSI-1/dpms) == On ]] && return 0
+  hyprctl dispatch 'hl.dsp.dpms("on")' >/dev/null 2>&1 \
+    || die "the compositor refused dpms on"
+}
+
+dpms_off() {
+  [[ $(cat /sys/class/drm/card1-DSI-1/dpms) == Off ]] && return 0
+  hyprctl dispatch 'hl.dsp.dpms("off")' >/dev/null 2>&1 \
+    || die "the compositor refused dpms off"
+}
+
+backlight() {
+  # brightnessctl needs root on this rootfs; the write is one value.
+  if [[ $(id -u) == 0 ]]; then
+    printf '%s\n' "$1" > "$BL/brightness"
+  else
+    printf '%s\n' "$1" | sudo -n tee "$BL/brightness" >/dev/null \
+      || die "cannot write $BL/brightness (no passwordless sudo)"
+  fi
+}
+
+on() {
+  [[ -x /usr/bin/qs ]] || die "quickshell (qs) is not installed"
+  [[ -f $QML ]] || die "$QML is missing"
+  [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || die "no Hyprland instance under $XDG_RUNTIME_DIR"
+  mkdir -p "$STATE"
+  if [[ -f $STATE/qs.pid ]] && kill -0 "$(cat "$STATE/qs.pid")" 2>/dev/null; then
+    echo "nord4-fp-spot: already on"; exit 0
+  fi
+  cat "$BL/brightness" > "$STATE/brightness"
+  # Keep logind's idle path from blanking the panel during a several-minute
+  # enrol: the overlay itself sends no input.
+  setsid systemd-inhibit --what=idle:sleep --mode=block \
+    --who=nord4-fp-spot --why="fingerprint bright spot" sleep infinity \
+    >"$LOG.inhibit" 2>&1 &
+  echo $! > "$STATE/inhibit.pid"
+  dpms_on
+  backlight "$(cat "$BL/max_brightness")"
+  setsid qs -p "$QML" >"$LOG" 2>&1 &
+  echo $! > "$STATE/qs.pid"
+  # The disk must be up before anything measures it.
+  for _ in $(seq 1 50); do
+    if hyprctl layers -j 2>/dev/null | grep -q 'nord4-fp-spot'; then exit 0; fi
+    sleep 0.2
+  done
+  die "the overlay did not appear (see $LOG)"
+}
+
+off() {
+  if [[ -f $STATE/qs.pid ]]; then
+    pid=$(cat "$STATE/qs.pid")
+    kill "$pid" 2>/dev/null || true
+    for _ in $(seq 1 25); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
+    kill -KILL "$pid" 2>/dev/null || true
+    rm -f "$STATE/qs.pid"
+  fi
+  if [[ -f $STATE/inhibit.pid ]]; then
+    kill "$(cat "$STATE/inhibit.pid")" 2>/dev/null || true
+    rm -f "$STATE/inhibit.pid"
+  fi
+  if [[ -f $STATE/brightness ]]; then
+    backlight "$(cat "$STATE/brightness")" || true
+    rm -f "$STATE/brightness"
+  fi
+  dpms_off
+  rmdir "$STATE" 2>/dev/null || true
+}
+
+case ${1:-} in
+  on) on ;;
+  off) off ;;
+  *) echo "usage: nord4-fp-spot on|off" >&2; exit 2 ;;
+esac

@@ -173,3 +173,9 @@ install -Dm644 version "$destination/usr/share/omamobile/device-avalon/version"
 # The Hyprland device hook phone.lua loads last: the Avalon panel's touch
 # output (F0771). The seeded scale's invalid 3 is corrected by the seed above.
 install -Dm644 hypr/device.lua "$destination/usr/share/omamobile/hypr/device.lua"
+# The under-display fingerprint bright spot (Entry 48, F0778 §6): a Hyprland
+# layer-shell disk at the sensor's measured position with the backlight at
+# max while it is up, torn down (and the panel blanked) by `nord4-fp-spot off`.
+install -Dm755 bin/nord4-fp-spot "$destination/usr/bin/nord4-fp-spot"
+install -Dm644 share/omamobile/fp-spot/shell.qml \
+  "$destination/usr/share/omamobile/fp-spot/shell.qml"

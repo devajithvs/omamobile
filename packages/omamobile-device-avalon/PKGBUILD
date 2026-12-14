@@ -8,7 +8,8 @@ arch=(aarch64)
 url="https://github.com/devajithvs/nord4_mainline"
 license=(MIT)
 depends=(bash systemd polkit python iw zram-generator util-linux ufw nftables dnsmasq iptables modemmanager ppp libqmi libinput)
-optdepends=('hostapd: the opt-in Wi-Fi hotspot')
+optdepends=('hostapd: the opt-in Wi-Fi hotspot'
+            'quickshell: the under-display fingerprint bright spot')
 provides=(omamobile-device)
 conflicts=(omamobile-device)
 backup=(etc/pacman.d/omamobile-mirrorlist etc/nord4/wifi-country etc/systemd/system.conf.d/10-nord4-watchdog.conf etc/systemd/zram-generator.conf)

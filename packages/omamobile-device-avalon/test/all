@@ -473,3 +473,16 @@ grep -q 'touchdevice = { output = "DSI-1" }' "$hook" || fail "the hook binds the
 grep -q "omarchy_monitor_scale = 3" "$tmp/root/usr/lib/nord4/nord4-seed-owner" \
   || fail "the seed corrects the invalid default scale"
 pass "the Hyprland device hook binds touch to DSI-1 and the seed fixes the invalid scale"
+
+# The fingerprint bright spot: the command and its QML are installed, the
+# script parses, and the command waits for the same layer-shell namespace the
+# QML creates (a mismatch would make `on` time out with the disk up).
+spot=$tmp/root/usr/bin/nord4-fp-spot
+qml=$tmp/root/usr/share/omamobile/fp-spot/shell.qml
+[[ -x $spot ]] || fail "nord4-fp-spot is installed and executable"
+[[ -f $qml ]] || fail "the fingerprint bright spot QML is installed"
+bash -n "$spot" || fail "nord4-fp-spot parses"
+ns=$(sed -n 's/.*WlrLayershell.namespace: "\([^"]*\)".*/\1/p' "$qml")
+[[ $ns == nord4-fp-spot ]] || fail "the QML layer namespace is nord4-fp-spot"
+grep -q "grep -q '$ns'" "$spot" || fail "the command waits for the QML's namespace"
+pass "the fingerprint bright spot command and its layer-shell QML install consistently"
