@@ -492,7 +492,8 @@ def main():
     try:
         from gi.repository import GLibUnix
         signal_add = GLibUnix.signal_add
-    except ImportError:
+    except (ImportError, AttributeError):
+        # GLibUnix exists from PyGObject 3.48 but signal_add only from 3.50
         signal_add = GLib.unix_signal_add
     signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, loop.quit)
     signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, loop.quit)
