@@ -91,7 +91,7 @@ Item {
 
   property var sensor: null
   readonly property bool active: SensorModel.active(sensor)
-  readonly property bool fingerDown: !!sensor && sensor.finger
+  readonly property bool fingerDown: !!sensor && (sensor.finger || sensor.contact)
 
   // Shown while active, and for a moment after: between a failed match and
   // fprintd's next attempt the bridge is idle for a few hundred ms, and the
@@ -225,7 +225,7 @@ Item {
   // then on. Only where the stack is installed: elsewhere the file never
   // appears.
   Timer {
-    interval: root.screenOpen ? 500 : 2000
+    interval: root.screenOpen || root.active ? 50 : 2000
     repeat: true
     running: root.shown || root.screenOpen || (root.sensor === null && root.stackInstalled)
     onTriggered: stateFile.reload()
@@ -314,6 +314,15 @@ Item {
         anchors.fill: parent
         acceptedButtons: Qt.AllButtons
         preventStealing: true
+      }
+
+      Rectangle {
+        anchors.centerIn: parent
+        width: root.spot ? root.spot.r * 2 : 0
+        height: width
+        radius: width / 2
+        color: "#ffffff"
+        visible: root.active && root.fingerDown
       }
 
       Item {
@@ -744,6 +753,15 @@ Item {
               ctx.stroke()
             }
           }
+        }
+
+        Rectangle {
+          anchors.centerIn: parent
+          width: screenBody.sr * 2
+          height: width
+          radius: width / 2
+          color: "#ffffff"
+          visible: root.page === "enrolling"
         }
 
         // the circle itself, as the target draws it
