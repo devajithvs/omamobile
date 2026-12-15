@@ -780,9 +780,7 @@ menu_hide "x86_64-only installers" \
 
 # Idle on a phone (TOUCH-PLAN 1.6): Omarchy's defaults show an animated
 # full-brightness screensaver after 2.5 minutes and lock after 5, on an OLED
-# panel. A phone shows no screensaver, and the lock stays off until an
-# unlock path is proven (owner 2026-12-13: a locked account with no on-screen
-# keyboard could not be unlocked; the owner sets a password himself).
+# panel. A phone locks (and blanks) after a minute and shows no screensaver.
 # Once, and only for a user without an idle block of their own (the phone
 # profile carries this one, so new users have it from the start); Omarchy's
 # Trigger > Toggle > Screensaver and the idle settings still change it.
@@ -795,7 +793,7 @@ try:
         config = json.load(f)
 except FileNotFoundError:
     sys.exit(1)
-phone = {"screensaver": 0, "lock": 0}
+phone = {"screensaver": 0, "lock": 60}
 if "idle" not in config:
     config["idle"] = phone
     with open(path + ".new", "w") as f:
