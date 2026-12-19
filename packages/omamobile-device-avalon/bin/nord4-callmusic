@@ -1,0 +1,122 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# nord4-callmusic: in-call music on the OnePlus Nord 4 (avalon). Plays a 48 kHz, 16-bit, stereo WAV into the live
+# voice call so the far end hears it, optionally with the phone silent here (mic and both speaker amplifiers muted),
+# so the room hears nothing from the phone. Runs as the logged-in phone user; it needs no root.
+#
+#   nord4-callmusic --arm
+#       Before you dial: sets Voice HPCM Mode to 5 (CallMusicChain). The music graph is opened with the call, so a
+#       call placed with the mode off has no music path; arm first, then dial.
+#   nord4-callmusic --play FILE.wav [--silent]
+#       Once the call is active: switches the card to its Voice Call profile, then (with --silent) mutes the mic and
+#       the amplifiers, waits 2 s and plays FILE.wav. The mute stays until --end.
+#   nord4-callmusic --end
+#       Stops PipeWire, hangs up the active call, sets the mode back to 0, restores the mic and amplifier controls and
+#       the card profile, and starts PipeWire again. Run it instead of hanging up from the call screen.
+#   nord4-callmusic --status
+#       Prints the call state, the mode and the controls this command changes.
+#
+# Measured with the test image that this package is built from: kernel be7259ae, the melody WAV at 48 kHz S16_LE
+# stereo (F1080: heard by the far end; F1086: with --silent, the room heard nothing from the phone). Not measured here:
+# a release image run of this command; see docs/findings for the step that records it.
+set -u
+
+card=0
+modem=0
+uid=$(id -u)
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$uid}
+state=$XDG_RUNTIME_DIR/nord4-callmusic.state
+
+die() { printf 'nord4-callmusic: %s\n' "$*" >&2; exit 1; }
+ctl_values() { amixer -c "$card" cget name="$1" 2>/dev/null | sed -n 's/^ *: values=//p' | head -1; }
+ctl_set() { amixer -c "$card" cset name="$1" "$2" >/dev/null 2>&1; }
+mode_value() { ctl_values 'Voice HPCM Mode'; }
+active_call() {
+	for c in $(mmcli -m "$modem" --voice-list-calls 2>/dev/null | grep -o 'Call/[0-9]*' | sed 's#Call/##'); do
+		s=$(mmcli -m "$modem" -o "$c" 2>/dev/null | sed -n "s/.*state: *'*\([a-z-]*\).*/\1/p" | head -1)
+		if [ "$s" = active ]; then echo "$c"; return 0; fi
+	done
+	return 1
+}
+card_profile() { pactl list cards 2>/dev/null | sed -n 's/^[[:space:]]*Active Profile: //p' | head -1; }
+
+arm() {
+	ctl_set 'Voice HPCM Mode' 5 || die "cannot set Voice HPCM Mode (is this the music image?)"
+	echo "mode=$(mode_value): armed; dial now, then run --play when the call is active"
+}
+
+status() {
+	c=$(active_call) && echo "call=Call/$c active" || echo "call=none active"
+	echo "mode=$(mode_value)"
+	echo "profile=$(card_profile)"
+	for n in 'TX_DEC0 Volume' 'TX_DEC1 Volume' 'TFA 0x34 Output Mute' 'TFA 0x35 Output Mute'; do
+		echo "$n=$(ctl_values "$n")"
+	done
+}
+
+play() {
+	wav=$1; silent=$2
+	[ -r "$wav" ] || die "cannot read $wav"
+	python3 -c 'import sys,wave
+w=wave.open(sys.argv[1],"rb")
+sys.exit(0 if (w.getframerate(),w.getsampwidth(),w.getnchannels(),w.getcomptype())==(48000,2,2,"NONE") else 1)' "$wav" \
+		|| die "$wav must be 48 kHz, 16-bit, stereo, uncompressed PCM"
+	c=$(active_call) || die "no active call: dial, wait until it answers, then run --play"
+	[ "$(mode_value)" = 5 ] || die "Voice HPCM Mode is not 5: run --arm before you dial, then redial"
+	[ -e "$state" ] && die "a call is already set up here; run --end first"
+	{
+		echo "prior_profile=$(card_profile)"
+		for n in 'TX_DEC0 Volume' 'TX_DEC1 Volume' 'TFA 0x34 Output Mute' 'TFA 0x35 Output Mute'; do
+			echo "prior[$n]=$(ctl_values "$n")"
+		done
+	} > "$state"
+	pactl set-card-profile "alsa_card.platform-sound" "Voice Call" || die "the Voice Call profile is missing"
+	echo "call=Call/$c profile=$(card_profile)"
+	sleep 2
+	if [ "$silent" = 1 ]; then
+		for n in TX_DEC0 TX_DEC1; do ctl_set "$n Volume" 0; done
+		for n in 'TFA 0x34 Output Mute' 'TFA 0x35 Output Mute'; do ctl_set "$n" 1; done
+		echo "silent: mic 0, amplifiers muted"
+		sleep 2
+	fi
+	echo "playing $wav"
+	aplay -q -D "hw:$card,2" -f S16_LE -c 2 -r 48000 --period-size=480 --buffer-size=1920 "$wav"
+	rc=$?
+	echo "aplay_rc=$rc (the mute stays until --end)"
+	exit "$rc"
+}
+
+end() {
+	systemctl --user stop pipewire.socket pipewire-pulse.socket pipewire-pulse.service pipewire.service \
+		wireplumber.service
+	sleep 2
+	c=$(active_call) && mmcli -m "$modem" -o "$c" --hangup && echo "hung up Call/$c"
+	ctl_set 'Voice HPCM Mode' 0
+	if [ -r "$state" ]; then
+		while IFS= read -r line; do
+			case $line in
+				prior\[*) n=${line#prior\[}; n=${n%%]=*}; v=${line#*=}
+					[ -n "$v" ] && ctl_set "$n" "$v" ;;
+			esac
+		done < "$state"
+	fi
+	systemctl --user start pipewire.socket pipewire-pulse.socket pipewire-pulse.service pipewire.service \
+		wireplumber.service
+	sleep 3
+	prof=$(sed -n 's/^prior_profile=//p' "$state" 2>/dev/null)
+	[ -n "$prof" ] && pactl set-card-profile "alsa_card.platform-sound" "$prof"
+	rm -f "$state"
+	echo "mode=$(mode_value) profile=$(card_profile)"
+}
+
+case ${1:-} in
+	--arm) arm ;;
+	--end) end ;;
+	--status) status ;;
+	--play)
+		[ $# -ge 2 ] || die "usage: nord4-callmusic --play FILE.wav [--silent]"
+		silent=0
+		[ "${3:-}" = --silent ] && silent=1
+		play "$2" "$silent" ;;
+	*) die "usage: nord4-callmusic --arm | --play FILE.wav [--silent] | --end | --status" ;;
+esac

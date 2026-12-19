@@ -128,6 +128,9 @@ install -Dm644 "ucm2/conf.d/sm7675/OnePlus Nord 4.conf" \
   "$destination/usr/share/alsa/ucm2/conf.d/sm7675/OnePlus Nord 4.conf"
 install -Dm644 ucm2/Qualcomm/sm7675/HiFi.conf \
   "$destination/usr/share/alsa/ucm2/Qualcomm/sm7675/HiFi.conf"
+install -Dm644 ucm2/Qualcomm/sm7675/VoiceCall.conf \
+  "$destination/usr/share/alsa/ucm2/Qualcomm/sm7675/VoiceCall.conf"
+install -Dm755 bin/nord4-callmusic "$destination/usr/bin/nord4-callmusic"
 install -Dm644 firmware/gpu-firmware.tsv \
   "$destination/usr/share/omamobile/device-avalon/gpu-firmware.tsv"
 install -Dm644 firmware/s2-firmware.tsv \
